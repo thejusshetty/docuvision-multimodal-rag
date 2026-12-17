@@ -1,0 +1,2147 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>DocuVision • Multi-Modal RAG</title>
+  <script>
+    if (navigator.userAgent.includes("Chrome/")) {
+      document.documentElement.classList.add("liquid");
+    }
+  </script>
+  <style>
+    @font-face {
+      font-family: "Geist";
+      src: url("https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwcGFU.woff2") format("woff2");
+      font-weight: 400 500;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Geist Mono";
+      src: url("https://fonts.gstatic.com/s/geistmono/v6/or3yQ6H-1_WfwkMZI_qYPLs1a-t7PU0AbeHjL65U5Ck.woff2") format("woff2");
+      font-weight: 600;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root, [data-theme="dark"] {
+      --bg: #06070c;
+      --text: #e8ebf7;
+      --text-soft: rgba(232,235,247,.72);
+      --muted: rgba(232,235,247,.4);
+      --tint: 0;
+      --edge: .55;
+      --tint-a: .1;
+      --tint-b: .03;
+      --glass-edge: rgba(255,255,255, calc(.14 * var(--edge)));
+      --glass-rim: rgba(255,255,255, calc(.32 * var(--edge)));
+      --glass-rim-low: rgba(255,255,255, calc(.08 * var(--edge)));
+      --glass-glow: rgba(140,170,255,.07);
+      --glass-sheen: rgba(255,255,255,.1);
+      --glass-shadow: 0 16px 48px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.4);
+      --chip: rgba(255,255,255,.05);
+      --chip-hover: rgba(255,255,255,.12);
+      --chip-edge: rgba(255,255,255,.1);
+      --accent: #7aa2ff;
+      --thumb: rgba(255,255,255,.14);
+      --focus: rgba(122,162,255,.3);
+      --composer-r: 24px;
+      --composer-w: 760px;
+      --chat-blur: 3.5px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    .svg-defs { position: absolute; width: 0; height: 0; pointer-events: none; }
+
+    canvas.field {
+      position: fixed;
+      inset: 0;
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+      font-family: "Geist Mono", ui-monospace, Menlo, monospace;
+      z-index: 1;
+    }
+
+    /* Shared Liquid Glass Material */
+    .glass {
+      position: fixed;
+      isolation: isolate;
+      background: linear-gradient(
+        135deg,
+        rgba(255,255,255, calc(var(--tint-a) * var(--tint))),
+        rgba(255,255,255, calc(var(--tint-b) * var(--tint)))
+      );
+      border: 1px solid var(--glass-edge);
+      box-shadow:
+        inset 1px 1px 0 var(--glass-rim),
+        inset -1px -1px 0 var(--glass-rim-low),
+        inset 0 0 24px var(--glass-glow),
+        var(--glass-shadow);
+      backdrop-filter: blur(var(--blur, 6px)) saturate(180%);
+      -webkit-backdrop-filter: blur(var(--blur, 6px)) saturate(180%);
+      transition: background .4s, border-color .4s, box-shadow .4s;
+    }
+
+    html.liquid .glass {
+      backdrop-filter: url(#liquid-glass) blur(var(--blur, 6px)) saturate(180%);
+      -webkit-backdrop-filter: url(#liquid-glass) blur(var(--blur, 6px)) saturate(180%);
+    }
+
+    .glass::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      border-radius: inherit;
+      pointer-events: none;
+      background: linear-gradient(180deg, var(--glass-sheen), transparent 48%);
+    }
+
+    /* Top Species Switcher */
+    .topbar {
+      position: fixed;
+      z-index: 30;
+      top: 18px;
+      left: 50%;
+      transform: translate(-50%, 0);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .choices.glass {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 4px;
+      border-radius: 999px;
+      --blur: 5px;
+      max-width: max(240px, calc(100vw - 300px));
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .choices.glass::-webkit-scrollbar { display: none; }
+
+    .thumb {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 32px;
+      border-radius: 999px;
+      background: var(--thumb);
+      box-shadow: inset 0 1px 0 var(--glass-rim), 0 2px 8px #0000001f;
+      transition:
+        transform .35s cubic-bezier(.3,1.3,.5,1),
+        width .35s cubic-bezier(.3,1.3,.5,1),
+        height .35s cubic-bezier(.3,1.3,.5,1);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .choice-btn {
+      position: relative;
+      z-index: 1;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 32px;
+      padding: 0 13px 0 11px;
+      border: 0;
+      background: transparent;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+      white-space: nowrap;
+      cursor: pointer;
+      border-radius: 999px;
+      transition: color .3s;
+      outline: none;
+    }
+    .choice-btn:hover { color: var(--text-soft); }
+    .choice-btn[aria-checked="true"] { color: var(--text); }
+    .choice-btn:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+
+    .swatch-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: radial-gradient(
+        circle at 35% 30%,
+        color-mix(in srgb, var(--swatch) 50%, white),
+        var(--swatch) 70%
+      );
+    }
+
+    /* Centered Stage */
+    .stage {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      pointer-events: none;
+      transition: top .35s ease, transform .35s ease;
+    }
+    .stage > * { pointer-events: auto; }
+    .stage.has-response {
+      top: 72px;
+      transform: translate(-50%, 0);
+    }
+    .stage.has-response .masthead { display: none; }
+
+    .masthead {
+      position: absolute;
+      bottom: 100%;
+      left: 50%;
+      transform: translateX(-50%);
+      margin-bottom: 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      pointer-events: none;
+    }
+
+    .avatar {
+      width: 66px;
+      height: 66px;
+      border-radius: 50%;
+      position: relative;
+      overflow: hidden;
+      isolation: isolate;
+      background: linear-gradient(135deg, #ffffff1a, #ffffff05);
+      border: 1px solid var(--glass-edge);
+      box-shadow:
+        inset 1px 1px 0 var(--glass-rim),
+        inset -1px -1px 0 var(--glass-rim-low),
+        var(--glass-shadow);
+      backdrop-filter: blur(8px) saturate(180%);
+      -webkit-backdrop-filter: blur(8px) saturate(180%);
+    }
+    html.liquid .avatar {
+      backdrop-filter: url(#liquid-glass) blur(8px) saturate(180%);
+      -webkit-backdrop-filter: url(#liquid-glass) blur(8px) saturate(180%);
+    }
+    .avatar::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      opacity: .62;
+      background:
+        repeating-linear-gradient(176deg, rgba(255,255,255,.14) 0 2px, rgba(0,0,0,.18) 2px 5px),
+        radial-gradient(circle at 35% 30%, #9a9ea8 0%, #4a4d55 62%, #24262c 100%);
+    }
+
+    .greeting {
+      margin: 0;
+      white-space: nowrap;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Geist", system-ui, sans-serif;
+      font-size: clamp(24px, 5vw, 32px);
+      font-weight: 500;
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      color: #e8e8e8;
+      text-shadow: 0 0 6px var(--bg), 0 0 24px var(--bg);
+    }
+
+    /* Multi-Modal Conversation Thread */
+    .chat-thread.glass {
+      position: relative;
+      width: min(var(--composer-w), calc(100vw - 32px));
+      margin-bottom: 12px;
+      border-radius: 22px;
+      padding: 16px 20px;
+      --blur: 12px;
+      --tint-a: .12;
+      --tint-b: .05;
+      background: rgba(10, 12, 20, .86);
+      max-height: calc(100vh - 250px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      display: none;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .chat-thread.visible { display: flex; }
+
+    .chat-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--chip-edge);
+      padding-bottom: 8px;
+    }
+    .chat-doc-badge {
+      font-family: "Geist Mono", monospace;
+      font-size: 11px;
+      color: var(--accent);
+    }
+    .chat-clear-btn {
+      background: var(--chip);
+      border: 1px solid var(--chip-edge);
+      color: var(--text-soft);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .chat-clear-btn:hover { background: var(--chip-hover); color: var(--text); }
+
+    .msg-user {
+      align-self: flex-end;
+      background: rgba(122, 162, 255, .16);
+      border: 1px solid rgba(122, 162, 255, .3);
+      color: #f1f5ff;
+      padding: 10px 15px;
+      border-radius: 18px 18px 4px 18px;
+      font-size: 14.5px;
+      line-height: 1.5;
+      max-width: 85%;
+    }
+
+    .msg-ai {
+      align-self: stretch;
+      font-size: 15px;
+      line-height: 1.65;
+      color: #eceff9;
+    }
+    .msg-ai h2, .msg-ai h3, .msg-ai h4 { margin: 10px 0 6px; color: #ffffff; font-weight: 600; }
+    .msg-ai p { margin: 0 0 10px; }
+    .msg-ai ul, .msg-ai ol { margin: 4px 0 12px; padding-left: 20px; }
+    .msg-ai li { margin-bottom: 6px; }
+    .msg-ai strong { color: #ffffff; font-weight: 600; }
+    .msg-ai table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+    .msg-ai th, .msg-ai td { border: 1px solid rgba(255,255,255,.15); padding: 6px 10px; text-align: left; }
+    .msg-ai th { background: rgba(255,255,255,.08); }
+
+    /* Dedicated Visual Charts & Graphs Gallery */
+    .visual-gallery-wrap {
+      margin-bottom: 14px;
+    }
+    .visual-gallery-title {
+      font-family: "Geist Mono", monospace;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: #8fb4ff;
+      margin-bottom: 8px;
+    }
+    .visual-gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    .visual-card {
+      background: rgba(255, 255, 255, .04);
+      border: 1px solid rgba(122, 162, 255, .28);
+      border-radius: 12px;
+      overflow: hidden;
+      cursor: zoom-in;
+      transition: transform .2s, border-color .2s;
+    }
+    .visual-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--accent);
+    }
+    .visual-card img {
+      width: 100%;
+      height: 165px;
+      object-fit: cover;
+      object-position: top center;
+      display: block;
+      background: #0d111a;
+    }
+    .visual-card-meta {
+      padding: 7px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: "Geist Mono", monospace;
+      font-size: 10.5px;
+      color: #cbd5e1;
+    }
+
+    /* Text Citations Strip */
+    .text-sources-strip {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .text-pill {
+      background: rgba(255,255,255,.05);
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-family: "Geist Mono", monospace;
+      font-size: 10.5px;
+      color: var(--text-soft);
+    }
+
+    /* Lightbox Modal for Full-Resolution Chart Inspection */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(4, 6, 12, .9);
+      backdrop-filter: blur(10px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 92vw;
+      max-height: 90vh;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,.22);
+      box-shadow: 0 24px 64px rgba(0,0,0,.85);
+    }
+
+    /* Composer Form */
+    .composer.glass {
+      position: relative;
+      width: min(var(--composer-w), calc(100vw - 32px));
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding: 16px 12px 12px 18px;
+      border-radius: var(--composer-r);
+      --blur: var(--chat-blur);
+      --glass-rim: rgba(255,255,255, calc(.14 * var(--edge)));
+      --glass-sheen: rgba(255,255,255,.04);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist", system-ui, sans-serif;
+    }
+    .composer.glass:focus-within {
+      border-color: rgba(122,162,255, calc(.3 * var(--edge)));
+      box-shadow:
+        inset 1px 1px 0 var(--glass-rim),
+        inset -1px -1px 0 var(--glass-rim-low),
+        inset 0 0 24px var(--glass-glow),
+        0 0 0 3px rgba(122,162,255, calc(.12 * var(--edge))),
+        var(--glass-shadow);
+    }
+
+    .composer-row-top { display: flex; align-items: flex-start; gap: 12px; }
+    .search-icon { width: 18px; height: 18px; color: #8d8d8d; margin-top: 4px; flex-shrink: 0; }
+
+    .composer-input {
+      width: 100%;
+      border: 0;
+      outline: none;
+      resize: none;
+      background: transparent;
+      font-family: inherit;
+      font-size: 17px;
+      line-height: 1.55;
+      color: #ececec;
+      max-height: 180px;
+      overflow-y: auto;
+      padding: 0;
+    }
+    .composer-input::placeholder { color: #8d8d8d; }
+
+    .composer-row-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .composer-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+    .add-btn {
+      height: 34px;
+      padding: 0 14px 0 11px;
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 999px;
+      background: transparent;
+      font-family: inherit;
+      font-size: 13.5px;
+      color: #d4d4d4;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background .2s, color .2s;
+    }
+    .add-btn:hover { background: #ffffff12; color: #ffffff; }
+
+    .kb-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 11px;
+      border-radius: 999px;
+      background: rgba(122,162,255,.12);
+      border: 1px solid rgba(122,162,255,.25);
+      color: #b7ceff;
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 330px;
+    }
+
+    .forget-btn {
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 999px;
+      background: rgba(255, 110, 110, .12);
+      border: 1px solid rgba(255, 110, 110, .25);
+      color: #ffb3b3;
+      font-size: 11px;
+      cursor: pointer;
+      display: none;
+    }
+    .forget-btn.visible { display: inline-flex; align-items: center; }
+    .forget-btn:hover { background: rgba(255, 110, 110, .22); }
+
+    .composer-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+    .mic-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 0;
+      background: transparent;
+      color: #9e9e9e;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background .2s, color .2s, box-shadow .2s;
+    }
+    .mic-btn:hover { background: #ffffff12; color: #ffffff; }
+    .mic-btn.recording {
+      color: #ff6b6b;
+      background: rgba(255, 90, 90, .2);
+      box-shadow: 0 0 0 3px rgba(255, 90, 90, .25);
+    }
+
+    .send-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 0;
+      background: #3a3a3a;
+      color: #e6e6e6;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background .2s, color .2s;
+    }
+    .send-btn:disabled { background: #333; color: #7c7c7c; cursor: default; }
+    .send-btn:not(:disabled):hover { background: #f2f2f2; color: #1c1c1c; }
+
+    .hint {
+      position: fixed;
+      left: 14px;
+      bottom: 12px;
+      margin: 0;
+      z-index: 15;
+      font-family: "Geist Mono", ui-monospace, Menlo, monospace;
+      font-weight: 600;
+      font-size: 11px;
+      letter-spacing: .02em;
+      color: var(--muted);
+      user-select: none;
+      pointer-events: none;
+    }
+
+    /* Tweaks Opener & Panel */
+    .tweaks-opener.glass {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 35;
+      height: 34px;
+      padding: 0 14px 0 12px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-soft);
+      --blur: 10px;
+      background: #0a0c148c;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+    }
+    .tweaks-opener.glass:hover { color: var(--text); }
+
+    html.liquid .tweaks-opener.glass,
+    html.liquid .tweaks-panel.glass {
+      backdrop-filter: blur(var(--blur)) saturate(180%);
+      -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
+    }
+
+    .tweaks-panel.glass {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 40;
+      width: 288px;
+      max-height: calc(100vh - 32px);
+      border-radius: 20px;
+      font-size: 12px;
+      --blur: 18px;
+      --tint-a: .1;
+      --tint-b: .06;
+      background: #0a0c14d9;
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .tweaks-panel.open { display: flex; }
+
+    .tweaks-head {
+      padding: 12px 10px 10px 16px;
+      border-bottom: 1px solid var(--chip-edge);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .tweaks-title { font-size: 13px; font-weight: 500; margin: 0; }
+    .tweaks-head-actions { display: flex; align-items: center; gap: 6px; }
+    .chip-btn {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--chip);
+      border: 1px solid var(--chip-edge);
+      color: var(--text-soft);
+      font-family: inherit;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .chip-btn:hover { background: var(--chip-hover); color: var(--text); }
+    .close-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--chip);
+      border: 1px solid var(--chip-edge);
+      color: var(--text-soft);
+      font-size: 15px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .close-btn:hover { background: var(--chip-hover); color: var(--text); }
+
+    .tweaks-body { padding: 4px 16px 14px; overflow-y: auto; overscroll-behavior: contain; }
+    .tweak-group { margin-top: 14px; }
+    .tweak-group-title {
+      font-family: "Geist Mono", ui-monospace, monospace;
+      font-weight: 600;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+      margin: 0 0 8px;
+    }
+    .tweak-row { margin-bottom: 9px; }
+    .tweak-label-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; color: var(--text-soft); }
+    .tweak-val { font-family: "Geist Mono", ui-monospace, monospace; font-weight: 600; font-size: 11px; color: var(--text); }
+    .tweak-row input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; height: 4px; }
+    .tweak-row input[type="range"]:disabled { opacity: .35; cursor: not-allowed; }
+    .tweak-toggle { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; color: var(--text-soft); cursor: pointer; }
+
+    @media (max-width: 920px) {
+      .choices.glass { flex-wrap: wrap; justify-content: center; row-gap: 2px; overflow: visible; border-radius: 22px; }
+    }
+    @media (max-width: 720px) {
+      .topbar { left: 12px; right: 12px; top: max(12px, env(safe-area-inset-top)); transform: none; justify-content: center; }
+      .choices.glass { max-width: 100%; width: 100%; }
+      .tweaks-opener.glass { top: auto; bottom: max(12px, env(safe-area-inset-bottom)); right: 12px; }
+      .tweaks-panel.glass { top: auto; left: 12px; right: 12px; bottom: 12px; width: auto; max-height: 70vh; }
+      .hint { bottom: max(22px, calc(env(safe-area-inset-bottom) + 10px)); }
+    }
+    @media (max-width: 520px) {
+      .add-btn .add-label { display: none; }
+      .add-btn { padding: 0 9px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <svg class="svg-defs" aria-hidden="true">
+    <defs>
+      <filter id="liquid-glass" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feTurbulence id="lg-turb" type="fractalNoise" baseFrequency="0.007 0.011" numOctaves="2" seed="11" result="noise" />
+        <feGaussianBlur in="noise" stdDeviation="2" result="blurred" />
+        <feDisplacementMap id="lg-disp" in="SourceGraphic" in2="blurred" scale="40" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </defs>
+  </svg>
+
+  <canvas class="field" aria-hidden="true"></canvas>
+
+  <header class="topbar">
+    <div class="choices glass" role="radiogroup" aria-label="Animal" id="species-group">
+      <span class="thumb" aria-hidden="true" id="species-thumb"></span>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <div class="masthead">
+      <div class="avatar" aria-hidden="true"></div>
+      <h1 class="greeting" id="greeting">Good evening</h1>
+    </div>
+
+    <section class="chat-thread glass" id="chat-thread" aria-live="polite">
+      <div class="chat-topbar">
+        <span class="chat-doc-badge" id="chat-doc-badge">ACTIVE PDF</span>
+        <button type="button" class="chat-clear-btn" id="chat-clear-btn">Clear chat</button>
+      </div>
+      <div id="chat-messages" style="display:flex;flex-direction:column;gap:16px;"></div>
+    </section>
+
+    <form class="composer glass" id="composer-form">
+      <div class="composer-row-top">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="10.5" cy="10.5" r="6.5"></circle>
+          <line x1="15.5" y1="15.5" x2="20.5" y2="20.5"></line>
+        </svg>
+        <textarea
+          class="composer-input"
+          id="composer-input"
+          rows="1"
+          placeholder="Upload a PDF and ask about text, charts, or images..."
+          aria-label="Ask anything"
+        ></textarea>
+      </div>
+
+      <div class="composer-row-bottom">
+        <div class="composer-left">
+          <input type="file" id="pdf-file-input" accept=".pdf" hidden />
+          <button type="button" class="add-btn" id="add-files-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span class="add-label">Add PDF</span>
+          </button>
+          <span class="kb-pill" id="kb-status">No PDF uploaded</span>
+          <button type="button" class="forget-btn" id="forget-btn" title="Forget current PDF">Forget</button>
+        </div>
+
+        <div class="composer-actions">
+          <button type="button" class="mic-btn" id="mic-btn" aria-label="Voice input" title="Speak your question">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="2" width="6" height="11" rx="3"></rect>
+              <path d="M5 10a7 7 0 0 0 14 0"></path>
+              <line x1="12" y1="19" x2="12" y2="22"></line>
+            </svg>
+          </button>
+          <button type="submit" class="send-btn" id="send-btn" disabled aria-label="Send">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="19" x2="12" y2="5"></line>
+              <polyline points="5 12 12 5 19 12"></polyline>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </form>
+  </main>
+
+  <div class="lightbox" id="lightbox" title="Click anywhere to close">
+    <img id="lightbox-img" src="" alt="Full-resolution PDF visual page" />
+  </div>
+
+  <p class="hint" id="scatter-hint">click to scatter</p>
+
+  <script>
+    (() => {
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const finePointer = window.matchMedia("(pointer: fine)").matches;
+
+      // 1. Full-screen Lightbox Zoom for Matched PDF Pages
+      const lightboxEl = document.getElementById("lightbox");
+      const lightboxImg = document.getElementById("lightbox-img");
+      window.openVisualZoom = (src) => {
+        lightboxImg.src = src;
+        lightboxEl.classList.add("open");
+      };
+      lightboxEl.addEventListener("click", () => lightboxEl.classList.remove("open"));
+
+      // 2. Universal Time-of-Day Greeting
+      const greetingEl = document.getElementById("greeting");
+      function updateGreeting() {
+        const h = new Date().getHours();
+        let text = "Welcome";
+        if (h >= 5 && h <= 11) text = "Good morning";
+        else if (h >= 12 && h <= 16) text = "Good afternoon";
+        else if (h >= 17 && h <= 21) text = "Good evening";
+        greetingEl.textContent = text;
+      }
+      updateGreeting();
+      setInterval(updateGreeting, 60000);
+
+      // 3. Clean Markdown-to-HTML Renderer
+      function escapeHtml(str) {
+        return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      }
+
+      function renderMarkdown(md) {
+        let html = escapeHtml(md);
+        html = html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+        html = html.replace(/\*(.+?)\*/g, "<em>$1</em>");
+        html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
+
+        const lines = html.split("\n");
+        let out = [];
+        let inUl = false, inOl = false, inTable = false;
+
+        for (let raw of lines) {
+          const line = raw.trim();
+          if (!line) {
+            if (inUl) { out.push("</ul>"); inUl = false; }
+            if (inOl) { out.push("</ol>"); inOl = false; }
+            if (inTable) { out.push("</tbody></table>"); inTable = false; }
+            continue;
+          }
+
+          if (line.startsWith("|") && line.endsWith("|")) {
+            if (inUl) { out.push("</ul>"); inUl = false; }
+            if (inOl) { out.push("</ol>"); inOl = false; }
+            const cells = line.slice(1, -1).split("|").map(c => c.trim());
+            if (cells.every(c => /^[-:]+$/.test(c))) continue;
+            if (!inTable) {
+              out.push("<table><thead><tr>" + cells.map(c => `<th>${c}</th>`).join("") + "</tr></thead><tbody>");
+              inTable = true;
+            } else {
+              out.push("<tr>" + cells.map(c => `<td>${c}</td>`).join("") + "</tr>");
+            }
+            continue;
+          }
+
+          if (inTable) { out.push("</tbody></table>"); inTable = false; }
+
+          if (line.startsWith("### ")) {
+            if (inUl) { out.push("</ul>"); inUl = false; }
+            if (inOl) { out.push("</ol>"); inOl = false; }
+            out.push(`<h4>${line.slice(4)}</h4>`);
+          } else if (line.startsWith("## ")) {
+            if (inUl) { out.push("</ul>"); inUl = false; }
+            if (inOl) { out.push("</ol>"); inOl = false; }
+            out.push(`<h3>${line.slice(3)}</h3>`);
+          } else if (/^[\*\-]\s+/.test(line)) {
+            if (inOl) { out.push("</ol>"); inOl = false; }
+            if (!inUl) { out.push("<ul>"); inUl = true; }
+            out.push(`<li>${line.replace(/^[\*\-]\s+/, "")}</li>`);
+          } else if (/^\d+\.\s+/.test(line)) {
+            if (inUl) { out.push("</ul>"); inUl = false; }
+            if (!inOl) { out.push("<ol>"); inOl = true; }
+            out.push(`<li>${line.replace(/^\d+\.\s+/, "")}</li>`);
+          } else {
+            if (inUl) { out.push("</ul>"); inUl = false; }
+            if (inOl) { out.push("</ol>"); inOl = false; }
+            out.push(`<p>${line}</p>`);
+          }
+        }
+        if (inUl) out.push("</ul>");
+        if (inOl) out.push("</ol>");
+        if (inTable) out.push("</tbody></table>");
+        return out.join("");
+      }
+
+      // 4. Seven Species Configuration
+      const SPECIES = [
+        { id: "moth", name: "Moth", swatch: "rgb(232,162,124)", scale: 1, area: 48000, speed: 90, trailColor: [255, 196, 156],
+          defaults: { direction: 49, density: 1.05, speed: 1.05, sway: 0, spread: 0, size: 1.25, farthest: 0.18, farBias: 1.7, grip: 5, separation: 700, trail: 1.55, trailFade: 0.15, flutter: 0, glide: 2.75, flapRate: 1 },
+          controls: [{ group: "Flight", items: [{ key: "flutter", label: "Flutter", min: 0, max: 2, step: 0.05 }, { key: "glide", label: "Glide", min: 0, max: 4, step: 0.05 }, { key: "flapRate", label: "Flap rate", min: 0.2, max: 2.5, step: 0.05 }] }] },
+        { id: "rabbit", name: "Rabbit", swatch: "rgb(248,199,181)", scale: 1.15, area: 80000, speed: 95, trailColor: [226, 190, 168],
+          defaults: { direction: 0, detail: 1.7, fog: 0.12, density: 1.6, sway: 0, spread: 0, farthest: 0.3, farBias: 0.8, grip: 3, separation: 420, trail: 1.2, trailFade: 0.35, shimmer: 0.1, sparkle: 0.03, burst: 1, pause: 1, hopSpeed: 1, scare: 0.6 },
+          controls: [{ group: "Hopping", items: [{ key: "burst", label: "Burst length", min: 0.2, max: 3, step: 0.05 }, { key: "pause", label: "Pause length", min: 0, max: 3, step: 0.05 }, { key: "hopSpeed", label: "Hop speed", min: 0.3, max: 2.5, step: 0.05 }, { key: "scare", label: "Scare", min: 0, max: 2, step: 0.05 }] }] },
+        { id: "turtle", name: "Sea turtle", swatch: "rgb(109,176,138)", scale: 1.6, area: 110000, speed: 46, trailColor: [110, 200, 186],
+          defaults: { direction: 49, fog: 0.64, density: 1.4, speed: 1.4, spread: 0, sway: 0, farthest: 0.33, farBias: 1.3, grip: 2.65, separation: 780, trail: 3, trailFade: 0.4, shimmer: 0.35, sparkle: 0.08, meander: 0.4, flipperBeat: 1, foodRange: 200 },
+          controls: [{ group: "Swimming", items: [{ key: "meander", label: "Meander", min: 0, max: 1.5, step: 0.05 }, { key: "flipperBeat", label: "Flipper beat", min: 0.3, max: 2.5, step: 0.05 }] }, { group: "Feeding", items: [{ key: "foodRange", label: "Food range", min: 50, max: 500, step: 10 }] }] },
+        { id: "squid", name: "Squid", swatch: "rgb(232,106,160)", scale: 1.55, area: 95000, speed: 55, trailColor: [255, 140, 196], hideShimmer: true,
+          defaults: { direction: 131, speed: 1.05, sway: 0.04, spread: 0.08, farthest: 0.3, farBias: 1.4, grip: 1.4, trail: 0.8, trailFade: 0.6, sparkle: 0.1, pulseRate: 1, pulsePower: 1, pulseGlow: 1, armLength: 1 },
+          controls: [{ group: "Swimming", items: [{ key: "pulseRate", label: "Pulse rate", min: 0.3, max: 2.5, step: 0.05 }, { key: "pulsePower", label: "Pulse power", min: 0.2, max: 2.5, step: 0.05 }, { key: "pulseGlow", label: "Pulse glow", min: 0, max: 2.5, step: 0.05 }, { key: "armLength", label: "Arm length", min: 0.4, max: 1.8, step: 0.05 }] }] },
+        { id: "owl", name: "Owl", swatch: "rgb(217,195,160)", scale: 2.1, area: 130000, speed: 70, trailColor: [236, 212, 170], hideShimmer: true,
+          defaults: { direction: 49, fog: 0.26, density: 1.5, sway: 0, spread: 0, farthest: 0.32, farBias: 2.4, grip: 5, separation: 720, trail: 0.6, trailFade: 1.2, sparkle: 0.08, hover: 1.3, cruising: 0.5, swoopSpeed: 1.3, wingbeat: 1 },
+          controls: [{ group: "Flight", items: [{ key: "hover", label: "Hover time", min: 0.2, max: 3, step: 0.05 }, { key: "cruising", label: "Cruising", min: 0, max: 1, step: 0.05 }, { key: "swoopSpeed", label: "Swoop speed", min: 0.4, max: 2.5, step: 0.05 }, { key: "wingbeat", label: "Wingbeat", min: 0.3, max: 2.5, step: 0.05 }] }] },
+        { id: "fish", name: "Flying fish", swatch: "rgb(133,227,221)", scale: 1.25, area: 85000, speed: 80, trailColor: [120, 214, 226], hideGrip: true,
+          defaults: { direction: 131, fog: 0, size: 1.2, density: 1.3, sway: 0, spread: 0, farthest: 0.35, farBias: 1.4, separation: 450, trail: 3.45, trailFade: 0.4, shimmer: 0.25, sparkle: 0.1, howOften: 1, leapLength: 0.6, leapHeight: 1 },
+          controls: [{ group: "Leaping", items: [{ key: "howOften", label: "How often", min: 0.2, max: 3, step: 0.05 }, { key: "leapLength", label: "Leap length", min: 0.2, max: 2, step: 0.05 }, { key: "leapHeight", label: "Leap height", min: 0, max: 2.5, step: 0.05 }] }] },
+        { id: "eagle", name: "Eagle", swatch: "rgb(230,233,242)", scale: 1.5, area: 60000, speed: 82, trailColor: [200, 204, 226],
+          defaults: { direction: 49, detail: 1.7, density: 0.75, speed: 1.4, sway: 0, spread: 0, farthest: 0.35, farBias: 1.3, grip: 3, separation: 150, trail: 0, shimmer: 0.1, sparkle: 0.04, wingbeat: 0.85, glide: 1.6, foldingFlap: false },
+          controls: [{ group: "Flight", items: [{ key: "wingbeat", label: "Wingbeat", min: 0.3, max: 2.5, step: 0.05 }, { key: "glide", label: "Glide", min: 0, max: 3, step: 0.05 }, { key: "foldingFlap", label: "Folding flap", type: "toggle" }] }] }
+      ];
+
+      const SHARED_DEFAULTS = {
+        density: 1, cornerToCorner: false, direction: 49, speed: 1, sway: 0.04, spread: 0.06, size: 1,
+        farthest: 0.45, farBias: 1.6, grip: 2, separation: 300, hue: 0, shimmer: 0.3, sparkle: 0.12,
+        fog: 0.75, trail: 1, trailFade: 1.3, grid: 1.05, detail: 1.3,
+        glassBlur: 3.5, glassRefraction: 40, glassRipple: 0.007, glassTint: 0, glassEdge: 0.55, glassRadius: 24, glassWidth: 760
+      };
+
+      let activeSpecies = SPECIES[0];
+      let cfg = { ...SHARED_DEFAULTS, ...activeSpecies.defaults };
+
+      // 5. Species Switcher Bar & Sliding Thumb
+      const groupEl = document.getElementById("species-group");
+      const thumbEl = document.getElementById("species-thumb");
+      const radioBtns = [];
+
+      function moveThumb(btn) {
+        if (!btn) return;
+        thumbEl.style.transform = `translate(${btn.offsetLeft}px, ${btn.offsetTop}px)`;
+        thumbEl.style.width = `${btn.offsetWidth}px`;
+        thumbEl.style.height = `${btn.offsetHeight}px`;
+      }
+
+      SPECIES.forEach((sp, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "choice-btn";
+        btn.setAttribute("role", "radio");
+        btn.setAttribute("aria-checked", idx === 0 ? "true" : "false");
+        btn.tabIndex = idx === 0 ? 0 : -1;
+        btn.innerHTML = `<span class="swatch-dot" style="--swatch:${sp.swatch}"></span><span>${sp.name}</span>`;
+        btn.addEventListener("click", () => selectSpecies(idx));
+        btn.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+            e.preventDefault();
+            const dir = e.key === "ArrowRight" ? 1 : -1;
+            const next = (idx + dir + SPECIES.length) % SPECIES.length;
+            selectSpecies(next);
+            radioBtns[next].focus();
+          }
+        });
+        groupEl.appendChild(btn);
+        radioBtns.push(btn);
+      });
+
+      function selectSpecies(idx) {
+        activeSpecies = SPECIES[idx];
+        radioBtns.forEach((b, i) => {
+          b.setAttribute("aria-checked", i === idx ? "true" : "false");
+          b.tabIndex = i === idx ? 0 : -1;
+        });
+        moveThumb(radioBtns[idx]);
+        const preservedGlass = {
+          glassBlur: cfg.glassBlur, glassRefraction: cfg.glassRefraction, glassRipple: cfg.glassRipple,
+          glassTint: cfg.glassTint, glassEdge: cfg.glassEdge, glassRadius: cfg.glassRadius, glassWidth: cfg.glassWidth
+        };
+        cfg = { ...SHARED_DEFAULTS, ...activeSpecies.defaults, ...preservedGlass };
+        applyGlassVars();
+        buildTweaksBody();
+        rebuildGrid(true);
+        respawnAll();
+        document.getElementById("scatter-hint").textContent =
+          activeSpecies.id === "turtle" ? "click to feed" : "click to scatter";
+      }
+      window.addEventListener("resize", () => moveThumb(radioBtns[SPECIES.indexOf(activeSpecies)]));
+
+      // 6. Tweaks Panel
+      const turbEl = document.getElementById("lg-turb");
+      const dispEl = document.getElementById("lg-disp");
+
+      function applyGlassVars() {
+        const root = document.documentElement.style;
+        root.setProperty("--chat-blur", `${cfg.glassBlur}px`);
+        root.setProperty("--tint", cfg.glassTint);
+        root.setProperty("--edge", cfg.glassEdge);
+        root.setProperty("--composer-r", `${cfg.glassRadius}px`);
+        root.setProperty("--composer-w", `${cfg.glassWidth}px`);
+        if (dispEl) dispEl.setAttribute("scale", cfg.glassRefraction);
+        if (turbEl) turbEl.setAttribute("baseFrequency", `${cfg.glassRipple} ${(cfg.glassRipple * 1.5).toFixed(5)}`);
+      }
+      applyGlassVars();
+
+      const tweaksOpener = document.createElement("button");
+      tweaksOpener.type = "button";
+      tweaksOpener.className = "tweaks-opener glass";
+      tweaksOpener.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"></line><circle cx="9" cy="7" r="2.5" fill="#0a0c14"></circle><line x1="4" y1="17" x2="20" y2="17"></line><circle cx="15" cy="17" r="2.5" fill="#0a0c14"></circle></svg><span>Tweaks</span>`;
+      document.body.appendChild(tweaksOpener);
+
+      const tweaksPanel = document.createElement("aside");
+      tweaksPanel.className = "tweaks-panel glass";
+      tweaksPanel.innerHTML = `<div class="tweaks-head"><h2 class="tweaks-title">Tweaks</h2><div class="tweaks-head-actions"><button type="button" class="chip-btn" id="tweaks-copy">Copy</button><button type="button" class="chip-btn" id="tweaks-reset">Reset</button><button type="button" class="close-btn" id="tweaks-close">&times;</button></div></div><div class="tweaks-body" id="tweaks-body"></div>`;
+      document.body.appendChild(tweaksPanel);
+
+      tweaksOpener.addEventListener("click", () => { tweaksPanel.classList.add("open"); tweaksOpener.style.display = "none"; });
+      document.getElementById("tweaks-close").addEventListener("click", () => { tweaksPanel.classList.remove("open"); tweaksOpener.style.display = "inline-flex"; });
+      document.getElementById("tweaks-copy").addEventListener("click", (e) => {
+        navigator.clipboard?.writeText(JSON.stringify({ species: activeSpecies.id, ...cfg }, null, 2));
+        e.target.textContent = "Copied";
+        setTimeout(() => { e.target.textContent = "Copy"; }, 1200);
+      });
+      document.getElementById("tweaks-reset").addEventListener("click", () => {
+        cfg = { ...SHARED_DEFAULTS, ...activeSpecies.defaults };
+        applyGlassVars();
+        buildTweaksBody();
+        rebuildGrid(true);
+      });
+
+      function buildTweaksBody() {
+        const body = document.getElementById("tweaks-body");
+        body.innerHTML = "";
+        const groups = [
+          { title: "Movement", items: [
+            { key: "density", label: "Density", min: 0.1, max: 4, step: 0.05 },
+            { key: "cornerToCorner", label: "Corner to corner", type: "toggle" },
+            { key: "direction", label: "Direction", min: 0, max: 360, step: 1, unit: "°", disabledWhen: () => cfg.cornerToCorner },
+            { key: "speed", label: "Speed", min: 0.1, max: 3, step: 0.05 },
+            { key: "sway", label: "Sway", min: 0, max: 0.6, step: 0.01 },
+            { key: "spread", label: "Spread", min: 0, max: 0.8, step: 0.01 },
+            { key: "size", label: "Size", min: 0.3, max: 2.5, step: 0.05 },
+            { key: "farthest", label: "Farthest depth", min: 0.1, max: 1, step: 0.02 },
+            { key: "farBias", label: "Far bias", min: 0.3, max: 3, step: 0.05 },
+            ...(activeSpecies.hideGrip ? [] : [{ key: "grip", label: "Hold course", min: 0.2, max: 5, step: 0.05 }]),
+            { key: "separation", label: "Separation", min: 0, max: 1000, step: 10 }
+          ]},
+          ...activeSpecies.controls.map(g => ({ title: g.group, items: g.items })),
+          { title: "Look", items: [
+            { key: "hue", label: "Hue shift", min: -180, max: 180, step: 1, unit: "°", onChange: () => rebuildGrid(true) },
+            ...(activeSpecies.hideShimmer ? [] : [{ key: "shimmer", label: "Shimmer", min: 0, max: 1, step: 0.02 }]),
+            { key: "sparkle", label: "Sparkle", min: 0, max: 0.6, step: 0.01 },
+            { key: "fog", label: "Distance fade", min: 0, max: 1, step: 0.02 },
+            { key: "trail", label: "Trail", min: 0, max: 4, step: 0.05 },
+            { key: "trailFade", label: "Trail fade", min: 0.05, max: 6, step: 0.05 },
+            { key: "grid", label: "Grid", min: 0, max: 4, step: 0.05, onChange: () => rebuildGrid(true) },
+            { key: "detail", label: "ASCII detail", min: 0.5, max: 2, step: 0.05, onChange: () => rebuildGrid(true) }
+          ]},
+          { title: "Chat glass", items: [
+            { key: "glassBlur", label: "Blur", min: 0, max: 30, step: 0.5, unit: "px", onChange: applyGlassVars },
+            { key: "glassRefraction", label: "Refraction", min: 0, max: 150, step: 1, onChange: applyGlassVars },
+            { key: "glassRipple", label: "Ripple", min: 0.001, max: 0.04, step: 0.001, onChange: applyGlassVars },
+            { key: "glassTint", label: "Tint", min: 0, max: 3, step: 0.05, onChange: applyGlassVars },
+            { key: "glassEdge", label: "Edge", min: 0, max: 2, step: 0.05, onChange: applyGlassVars },
+            { key: "glassRadius", label: "Corner radius", min: 0, max: 48, step: 1, unit: "px", onChange: applyGlassVars },
+            { key: "glassWidth", label: "Width", min: 320, max: 960, step: 10, unit: "px", onChange: applyGlassVars }
+          ]}
+        ];
+        groups.forEach(group => {
+          const sec = document.createElement("div");
+          sec.className = "tweak-group";
+          sec.innerHTML = `<h3 class="tweak-group-title">${group.title}</h3>`;
+          group.items.forEach(item => {
+            if (item.type === "toggle") {
+              const lbl = document.createElement("label");
+              lbl.className = "tweak-toggle";
+              lbl.innerHTML = `<span>${item.label}</span><input type="checkbox" ${cfg[item.key] ? "checked" : ""}>`;
+              lbl.querySelector("input").addEventListener("change", (e) => {
+                cfg[item.key] = e.target.checked;
+                if (item.key === "cornerToCorner") buildTweaksBody();
+              });
+              sec.appendChild(lbl);
+            } else {
+              const row = document.createElement("div");
+              row.className = "tweak-row";
+              const unit = item.unit || "";
+              const disabled = item.disabledWhen && item.disabledWhen();
+              row.innerHTML = `<div class="tweak-label-row"><span>${item.label}</span><span class="tweak-val">${cfg[item.key]}${unit}</span></div><input type="range" min="${item.min}" max="${item.max}" step="${item.step}" value="${cfg[item.key]}" ${disabled ? "disabled" : ""}>`;
+              const range = row.querySelector("input"), valSpan = row.querySelector(".tweak-val");
+              range.addEventListener("input", () => {
+                cfg[item.key] = parseFloat(range.value);
+                valSpan.textContent = `${cfg[item.key]}${unit}`;
+                if (item.onChange) item.onChange();
+              });
+              sec.appendChild(row);
+            }
+          });
+          body.appendChild(sec);
+        });
+      }
+
+      // 7. Multi-Modal RAG Composer, Single-PDF Memory & Working Microphone
+      const formEl = document.getElementById("composer-form");
+      const inputEl = document.getElementById("composer-input");
+      const sendBtn = document.getElementById("send-btn");
+      const addFilesBtn = document.getElementById("add-files-btn");
+      const fileInputEl = document.getElementById("pdf-file-input");
+      const kbStatusEl = document.getElementById("kb-status");
+      const forgetBtn = document.getElementById("forget-btn");
+      const micBtn = document.getElementById("mic-btn");
+      const stageEl = document.getElementById("stage");
+      const chatThread = document.getElementById("chat-thread");
+      const chatDocBadge = document.getElementById("chat-doc-badge");
+      const chatMessagesEl = document.getElementById("chat-messages");
+
+      let chatHistory = [];
+      let activePdfName = "";
+
+      function resetChatUI() {
+        chatHistory = [];
+        chatMessagesEl.innerHTML = "";
+        chatThread.classList.remove("visible");
+        stageEl.classList.remove("has-response");
+      }
+      document.getElementById("chat-clear-btn").addEventListener("click", resetChatUI);
+
+      forgetBtn.addEventListener("click", async () => {
+        try { await fetch("/api/reset", { method: "POST" }); } catch {}
+        activePdfName = "";
+        kbStatusEl.textContent = "No PDF uploaded";
+        forgetBtn.classList.remove("visible");
+        resetChatUI();
+      });
+
+      async function refreshDbStats() {
+        try {
+          const res = await fetch("/api/stats");
+          if (!res.ok) throw new Error();
+          const data = await res.json();
+          activePdfName = data.active_file || "";
+
+          if (data.indexing) {
+            kbStatusEl.textContent = data.progress_msg || "Indexing PDF...";
+            forgetBtn.classList.add("visible");
+            setTimeout(refreshDbStats, 1600);
+          } else if (activePdfName) {
+            kbStatusEl.textContent = `${activePdfName} (${data.text_chunks} text • ${data.visual_pages} visuals)`;
+            chatDocBadge.textContent = `ACTIVE PDF • ${activePdfName}`;
+            forgetBtn.classList.add("visible");
+          } else {
+            kbStatusEl.textContent = "No PDF uploaded";
+            forgetBtn.classList.remove("visible");
+          }
+        } catch {
+          kbStatusEl.textContent = "Server offline";
+        }
+      }
+
+      function autoResizeInput() {
+        inputEl.style.height = "auto";
+        inputEl.style.height = `${Math.min(inputEl.scrollHeight, 180)}px`;
+        sendBtn.disabled = inputEl.value.trim().length === 0;
+      }
+
+      inputEl.addEventListener("input", autoResizeInput);
+      inputEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          if (inputEl.value.trim()) formEl.requestSubmit();
+        }
+      });
+      if (finePointer) setTimeout(() => inputEl.focus(), 80);
+
+      addFilesBtn.addEventListener("click", () => fileInputEl.click());
+      fileInputEl.addEventListener("change", async () => {
+        const file = fileInputEl.files[0];
+        if (!file) return;
+
+        resetChatUI();
+        kbStatusEl.textContent = `Uploading ${file.name}...`;
+        const fd = new FormData();
+        fd.append("file", file);
+
+        try {
+          const res = await fetch("/api/upload", { method: "POST", body: fd });
+          if (!res.ok) throw new Error();
+          activePdfName = file.name;
+          chatDocBadge.textContent = `ACTIVE PDF • ${file.name}`;
+          forgetBtn.classList.add("visible");
+          setTimeout(refreshDbStats, 500);
+        } catch {
+          kbStatusEl.textContent = "Upload failed — check server.py";
+        }
+        fileInputEl.value = "";
+      });
+
+      // Microphone Input (Web Speech API + Gemini Audio Recording Fallback)
+      let isRecording = false, activeRecognition = null, mediaRecorder = null, audioChunks = [];
+
+      async function startGeminiAudioFallback() {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          audioChunks = [];
+          mediaRecorder = new MediaRecorder(stream);
+          mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) audioChunks.push(e.data); };
+          mediaRecorder.onstop = async () => {
+            stream.getTracks().forEach(t => t.stop());
+            isRecording = false;
+            micBtn.classList.remove("recording");
+            const blob = new Blob(audioChunks, { type: "audio/webm" });
+            const prev = inputEl.placeholder;
+            inputEl.placeholder = "Transcribing audio...";
+            const fd = new FormData();
+            fd.append("audio", blob, "voice.webm");
+            try {
+              const res = await fetch("/api/transcribe", { method: "POST", body: fd });
+              const data = await res.json();
+              if (data.text) {
+                inputEl.value = (inputEl.value ? inputEl.value + " " : "") + data.text;
+                autoResizeInput();
+                inputEl.focus();
+              }
+            } catch {}
+            inputEl.placeholder = prev;
+          };
+          mediaRecorder.start();
+          isRecording = true;
+          micBtn.classList.add("recording");
+          inputEl.placeholder = "Listening... click mic again to finish";
+        } catch {
+          alert("Microphone permission denied or no microphone found.");
+        }
+      }
+
+      micBtn.addEventListener("click", () => {
+        if (isRecording) {
+          if (activeRecognition) activeRecognition.stop();
+          if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+          isRecording = false;
+          micBtn.classList.remove("recording");
+          return;
+        }
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRec) { startGeminiAudioFallback(); return; }
+
+        const rec = new SpeechRec();
+        activeRecognition = rec;
+        rec.lang = "en-US";
+        rec.interimResults = true;
+        const baseText = inputEl.value.trim();
+
+        rec.onstart = () => {
+          isRecording = true;
+          micBtn.classList.add("recording");
+          inputEl.placeholder = "Listening...";
+        };
+        rec.onresult = (ev) => {
+          let transcript = "";
+          for (let i = 0; i < ev.results.length; i++) transcript += ev.results[i][0].transcript;
+          inputEl.value = (baseText ? baseText + " " : "") + transcript;
+          autoResizeInput();
+        };
+        rec.onerror = (ev) => {
+          isRecording = false;
+          micBtn.classList.remove("recording");
+          if (ev.error === "network" || ev.error === "service-not-allowed") startGeminiAudioFallback();
+        };
+        rec.onend = () => {
+          isRecording = false;
+          micBtn.classList.remove("recording");
+          inputEl.placeholder = "Upload a PDF and ask about text, charts, or images...";
+          inputEl.focus();
+        };
+        rec.start();
+      });
+
+      // Submit Question -> Renders Matched PDF Visual Pages FIRST + Gemini Answer Below
+      formEl.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const text = inputEl.value.trim();
+        if (!text) return;
+
+        window.dispatchEvent(new CustomEvent("chat:submit", { detail: { text } }));
+        inputEl.value = "";
+        autoResizeInput();
+
+        stageEl.classList.add("has-response");
+        chatThread.classList.add("visible");
+
+        const userBubble = document.createElement("div");
+        userBubble.className = "msg-user";
+        userBubble.textContent = text;
+        chatMessagesEl.appendChild(userBubble);
+
+        const aiBubble = document.createElement("div");
+        aiBubble.className = "msg-ai";
+        aiBubble.innerHTML = "<p style='color:#94a3b8;'>Searching document pages and visual charts...</p>";
+        chatMessagesEl.appendChild(aiBubble);
+        chatThread.scrollTop = chatThread.scrollHeight;
+
+        try {
+          const res = await fetch("/api/ask", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question: text, min_similarity: 30.0, history: chatHistory })
+          });
+
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || "Server error");
+
+          aiBubble.innerHTML = "";
+          chatHistory.push({ role: "user", content: text });
+          chatHistory.push({ role: "assistant", content: data.answer });
+
+          const allSources = data.sources || [];
+          const visualSources = allSources.filter(s => s.type === "image" && s.image_path);
+          const textSources = allSources.filter(s => s.type === "text");
+
+          // 1. Render Visual Pages & Charts FIRST so they are immediately visible
+          if (visualSources.length > 0) {
+            const visWrap = document.createElement("div");
+            visWrap.className = "visual-gallery-wrap";
+            visWrap.innerHTML = `<div class="visual-gallery-title">Matched PDF Visual Pages (Click to Zoom)</div>`;
+            const grid = document.createElement("div");
+            grid.className = "visual-gallery-grid";
+
+            visualSources.forEach(vs => {
+              const imgUrl = `/${vs.image_path.replace(/\\/g, "/")}?t=${Date.now()}`;
+              const card = document.createElement("div");
+              card.className = "visual-card";
+              const labelTxt = vs.page_label && String(vs.page_label) !== String(vs.page)
+                ? `PDF p.${vs.page} (Doc p.${vs.page_label})`
+                : `PDF Page ${vs.page}`;
+              card.innerHTML = `
+                <img src="${imgUrl}" alt="${labelTxt}" onclick="openVisualZoom('${imgUrl}')" />
+                <div class="visual-card-meta">
+                  <span>${labelTxt}</span>
+                  <span>${vs.similarity}%</span>
+                </div>
+              `;
+              grid.appendChild(card);
+            });
+            visWrap.appendChild(grid);
+            aiBubble.appendChild(visWrap);
+          }
+
+          // 2. Render Formatted Gemini Answer
+          const answerDiv = document.createElement("div");
+          answerDiv.innerHTML = renderMarkdown(data.answer);
+          aiBubble.appendChild(answerDiv);
+
+          // 3. Render Text Citation Pills
+          if (textSources.length > 0) {
+            const strip = document.createElement("div");
+            strip.className = "text-sources-strip";
+            textSources.slice(0, 4).forEach(ts => {
+              const pill = document.createElement("span");
+              pill.className = "text-pill";
+              pill.textContent = `Text • PDF Page ${ts.page} (${ts.similarity}%)`;
+              pill.title = ts.snippet;
+              strip.appendChild(pill);
+            });
+            aiBubble.appendChild(strip);
+          }
+        } catch (err) {
+          aiBubble.innerHTML = `<p style="color:#fda4af;">Error: ${escapeHtml(err.message)}</p>`;
+        }
+
+        userBubble.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+
+      // 8. Procedural ASCII Grid & 7-Species Physics Engine
+      const canvas = document.querySelector("canvas.field");
+      const ctx = canvas.getContext("2d");
+      const bgCanvas = document.createElement("canvas");
+      const bgCtx = bgCanvas.getContext("2d");
+
+      let viewW = window.innerWidth, viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let cw = 9, ch = 13, cols = 160, rows = 70, fontSize = 10;
+      let canvasFontFamily = '"Geist Mono", ui-monospace, Menlo, monospace';
+      let cellState, cellR, cellG, cellB, glyphR, glyphG, glyphB, cellChar, cellSparkle, trailEnergy;
+
+      function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+      function lerp(a, b, t) { return a + (b - a) * t; }
+      function smoothstep(e0, e1, x) { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); }
+      function hash2(a, b) {
+        let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b ^ 0xc2b2ae35, 0x27d4eb2f);
+        h ^= h >>> 16;
+        return (h >>> 0) / 4294967295;
+      }
+
+      function rotateHue(r, g, b, deg) {
+        if (!deg) return [r, g, b];
+        const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+        return [
+          clamp(r * (0.213 + 0.787 * c - 0.213 * s) + g * (0.715 - 0.715 * c - 0.715 * s) + b * (0.072 - 0.072 * c + 0.928 * s), 0, 255),
+          clamp(r * (0.213 - 0.213 * c + 0.143 * s) + g * (0.715 + 0.285 * c + 0.140 * s) + b * (0.072 - 0.072 * c - 0.283 * s), 0, 255),
+          clamp(r * (0.213 - 0.213 * c - 0.787 * s) + g * (0.715 - 0.715 * c + 0.715 * s) + b * (0.072 + 0.928 * c + 0.072 * s), 0, 255)
+        ];
+      }
+
+      function paintBackground() {
+        bgCanvas.width = canvas.width;
+        bgCanvas.height = canvas.height;
+        bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        bgCtx.fillStyle = "rgb(6,7,12)";
+        bgCtx.fillRect(0, 0, viewW, viewH);
+
+        const alpha = 0.055 * cfg.grid;
+        if (alpha > 0.001) {
+          bgCtx.strokeStyle = `rgba(255,255,255,${alpha.toFixed(4)})`;
+          bgCtx.lineWidth = 1;
+          bgCtx.beginPath();
+          for (let c = 0; c <= cols; c++) { const x = c * cw + 0.5; bgCtx.moveTo(x, 0); bgCtx.lineTo(x, viewH); }
+          for (let r = 0; r <= rows; r++) { const y = r * ch + 0.5; bgCtx.moveTo(0, y); bgCtx.lineTo(viewW, y); }
+          bgCtx.stroke();
+        }
+      }
+
+      function rebuildGrid(repaintBg = true) {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+
+        cw = clamp(Math.round(viewW / 124 / cfg.detail), 5, 24);
+        ch = Math.round(cw * 1.45);
+        cols = Math.ceil(viewW / cw);
+        rows = Math.ceil(viewH / ch);
+        fontSize = Math.round(ch * 0.74);
+        canvasFontFamily = getComputedStyle(canvas).fontFamily || '"Geist Mono", ui-monospace, Menlo, monospace';
+
+        const total = cols * rows;
+        cellState = new Uint8Array(total);
+        cellR = new Uint8Array(total); cellG = new Uint8Array(total); cellB = new Uint8Array(total);
+        glyphR = new Uint8Array(total); glyphG = new Uint8Array(total); glyphB = new Uint8Array(total);
+        cellChar = new Array(total).fill("");
+        cellSparkle = new Uint8Array(total);
+        if (!trailEnergy || trailEnergy.length !== total) trailEnergy = new Float32Array(total);
+        if (repaintBg) paintBackground();
+      }
+
+      function plotSolid(col, row, fill, gCol, chStr, sparkle = false) {
+        if (col < 0 || col >= cols || row < 0 || row >= rows) return;
+        const idx = row * cols + col;
+        cellState[idx] = 2;
+        cellR[idx] = fill[0]; cellG[idx] = fill[1]; cellB[idx] = fill[2];
+        glyphR[idx] = gCol[0]; glyphG[idx] = gCol[1]; glyphB[idx] = gCol[2];
+        cellChar[idx] = chStr;
+        cellSparkle[idx] = sparkle ? 1 : 0;
+      }
+
+      function plotStroke(col, row, gCol, chStr, sparkle = false) {
+        if (col < 0 || col >= cols || row < 0 || row >= rows) return;
+        const idx = row * cols + col;
+        if (cellState[idx] === 2) return;
+        cellState[idx] = 1;
+        glyphR[idx] = gCol[0]; glyphG[idx] = gCol[1]; glyphB[idx] = gCol[2];
+        cellChar[idx] = chStr;
+        cellSparkle[idx] = sparkle ? 1 : 0;
+      }
+
+      function drawLineCells(x0, y0, x1, y1, colRGB, endGlyph = null) {
+        const dx = x1 - x0, dy = y1 - y0, dist = Math.hypot(dx, dy);
+        const n = Math.max(1, Math.ceil(dist / Math.max(cw * 0.5, 2)));
+        const ang = ((Math.atan2(dy, dx) * 180 / Math.PI) + 360) % 180;
+        let slash = "-";
+        if (ang >= 22.5 && ang < 67.5) slash = "\\";
+        else if (ang >= 67.5 && ang < 112.5) slash = "|";
+        else if (ang >= 112.5 && ang < 157.5) slash = "/";
+
+        for (let i = 0; i <= n; i++) {
+          const t = i / n;
+          plotStroke(Math.floor((x0 + dx * t) / cw), Math.floor((y0 + dy * t) / ch), colRGB, (i === n && endGlyph) ? endGlyph : slash, false);
+        }
+      }
+
+      function shedTrail(px, py, amount) {
+        if (cfg.trail <= 0 || amount <= 0) return;
+        const c = Math.floor(px / cw), r = Math.floor(py / ch);
+        if (c >= 0 && c < cols && r >= 0 && r < rows) {
+          trailEnergy[r * cols + c] = Math.min(1.6, trailEnergy[r * cols + c] + amount * cfg.trail);
+        }
+      }
+
+      function stampTrail(px, py, radiusCells, amount) {
+        if (cfg.trail <= 0 || amount <= 0) return;
+        const cc = Math.floor(px / cw), cr = Math.floor(py / ch), rMax = Math.max(1, Math.ceil(radiusCells));
+        for (let dr = -rMax; dr <= rMax; dr++) {
+          for (let dc = -rMax; dc <= rMax; dc++) {
+            const d = Math.hypot(dc, dr * 1.4);
+            if (d <= radiusCells + 0.5) {
+              const c = cc + dc, r = cr + dr;
+              if (c >= 0 && c < cols && r >= 0 && r < rows) {
+                const falloff = radiusCells === 0 ? 1 : Math.max(0, 1 - d / (radiusCells + 0.8));
+                trailEnergy[r * cols + c] = Math.min(1.6, trailEnergy[r * cols + c] + amount * falloff * cfg.trail);
+              }
+            }
+          }
+        }
+      }
+
+      let animals = [], nextAnimalId = 1, simTime = 0, pellets = [], marineSnow = [];
+
+      function getBaseSize() { return clamp(Math.min(viewW, viewH) * 0.2, 80, 190) * activeSpecies.scale; }
+      function getCourseRad() { return cfg.cornerToCorner ? Math.atan2(-viewH, viewW) : -(cfg.direction * Math.PI) / 180; }
+
+      function spawnAnimal(anywhere = false) {
+        const roll = Math.random();
+        const depth = cfg.farthest + (1 - cfg.farthest) * Math.pow(roll, cfg.farBias);
+        const span = getBaseSize() * depth * cfg.size;
+        const course = getCourseRad();
+        const dirX = Math.cos(course), dirY = Math.sin(course);
+
+        let x, y;
+        if (anywhere) {
+          x = Math.random() * viewW; y = Math.random() * viewH;
+        } else {
+          const wx = Math.abs(dirX) * viewH, wy = Math.abs(dirY) * viewW;
+          if (Math.random() * (wx + wy) < wx) {
+            x = dirX >= 0 ? -span : viewW + span; y = Math.random() * viewH;
+          } else {
+            x = Math.random() * viewW; y = dirY >= 0 ? -span : viewH + span;
+          }
+        }
+
+        const cruise = activeSpecies.speed * (0.55 + 0.45 * depth) * cfg.speed;
+        animals.push({
+          id: nextAnimalId++, roll, depth, span, x, y,
+          vx: dirX * cruise, vy: dirY * cruise, heading: course,
+          bias: Math.random() * 2 - 1, phase: Math.random() * Math.PI * 2, pace: 0.8 + Math.random() * 0.4,
+          glide: 0, gliding: false, stateTimer: 0.4 + Math.random() * 1.2, state: "hover",
+          tuck: 0, startleTimer: 0, alarm: 0, hop: 0, leapProgress: 1, leapDuration: 0.5,
+          leapStartX: x, leapStartY: y, leapEndX: x, leapEndY: y, waitTimer: Math.random() * 1.2
+        });
+      }
+
+      function respawnAll() {
+        animals = []; pellets = [];
+        const base = getBaseSize();
+        const target = clamp(
+          Math.round((viewW * viewH) / (activeSpecies.area * Math.pow(base / activeSpecies.scale / 160, 2)) * cfg.density),
+          1,
+          200
+        );
+        for (let i = 0; i < target; i++) spawnAnimal(true);
+        animals.sort((a, b) => a.roll - b.roll);
+
+        marineSnow = [];
+        if (activeSpecies.id === "squid") {
+          for (let i = 0; i < Math.round((viewW * viewH) / 6000); i++) {
+            marineSnow.push({ x: Math.random() * viewW, y: Math.random() * viewH, vy: 3 + Math.random() * 9, phase: Math.random() * 10, star: Math.random() < 0.08 });
+          }
+        }
+      }
+
+      function sampleAnimalCell(a, u, v, t) {
+        const sp = activeSpecies.id;
+
+        if (sp === "moth") {
+          if (Math.hypot(u - 0.15, v) <= 0.04) return { rgb: [112, 70, 50], kind: "Fur", glyphs: "%#8" };
+          if (u >= -0.04 && u <= 0.11 && Math.abs(v) <= 0.05) return { rgb: [112, 70, 50], kind: "Fur", glyphs: "%#8" };
+          if (u >= -0.34 && u < -0.04 && Math.abs(v) <= lerp(0.016, 0.046, (u + 0.34) / 0.30)) {
+            const band = Math.floor((u + 0.34) * 22) % 2 === 0;
+            return { rgb: band ? [70, 42, 32] : [150, 98, 72], kind: "Fur", glyphs: "%#8" };
+          }
+          const opening = 0.1 + 0.9 * (Math.pow(0.5 + 0.5 * Math.cos(a.phase), 0.8) * (1 - a.glide) + 0.96 * a.glide);
+          const av = Math.abs(v) / Math.max(0.18, opening);
+          const angF = Math.atan2(u - 0.05, av);
+          if (angF >= -0.78 && angF <= 0.46) {
+            const s = (angF + 0.78) / 1.24;
+            const r = Math.hypot(u - 0.05, av) / (0.64 * (0.3 + 0.7 * Math.sin(Math.pow(s, 0.75) * Math.PI)));
+            if (r <= 1) {
+              const shade = 0.6 + 0.4 * opening;
+              if (r > 0.86) return Math.sin(s * 24) > 0.65 ? { rgb: [252, 230, 204], kind: "Light", glyphs: "o*" } : { rgb: [84 * shade, 46 * shade, 32 * shade], kind: "Dark" };
+              if (r < 0.1) return { rgb: [120 * shade, 72 * shade, 50 * shade], kind: "Dark" };
+              if (Math.abs(r - 0.5 - 0.04 * Math.sin(s * 14)) < 0.055) return { rgb: [150 * shade, 88 * shade, 60 * shade], kind: "Plain" };
+              return { rgb: [(200 + 48 * r) * shade, (132 + 46 * r) * shade, (96 + 40 * r) * shade], kind: "Shine" };
+            }
+          }
+          const angH = Math.atan2(u + 0.05, av);
+          if (angH >= -1.55 && angH <= -0.3) {
+            const s = (angH + 1.55) / 1.25;
+            const r = Math.hypot(u + 0.05, av) / (0.38 * (0.45 + 0.55 * Math.sin(s * Math.PI)) * (1 - 0.06 * Math.abs(Math.sin(s * 6 * Math.PI))));
+            if (r <= 1) {
+              const shade = 0.6 + 0.4 * opening;
+              if (Math.hypot(u + 0.17, av - 0.16) < 0.045) return { rgb: [68, 38, 28], kind: "Dark", glyphs: "@" };
+              if (r > 0.86) return { rgb: [84 * shade, 46 * shade, 32 * shade], kind: "Dark" };
+              return { rgb: [(195 + 42 * r) * shade, (128 + 40 * r) * shade, (92 + 36 * r) * shade], kind: "Shine" };
+            }
+          }
+          return false;
+        }
+
+        if (sp === "rabbit") {
+          const air = Math.max(0, Math.sin(Math.PI * a.hop)), stretch = Math.sin(2 * Math.PI * a.hop - 0.4);
+          if (Math.hypot(u + 0.28 + 0.03 * stretch, v + 0.01) <= 0.048) return { rgb: [255, 250, 246], kind: "Light", glyphs: "*@" };
+          const earAng = 0.35 + 0.35 * air + 0.25 * a.alarm;
+          for (let e = 0; e < 2; e++) {
+            const du = u - (e === 0 ? 0.13 : 0.105), dv = v - (e === 0 ? -0.12 : -0.11);
+            const along = -du * Math.sin(earAng) - dv * Math.cos(earAng), perp = du * Math.cos(earAng) - dv * Math.sin(earAng);
+            if (along >= 0 && along <= 0.24) {
+              const ew = 0.034 * Math.sin((along / 0.24) * Math.PI * 0.85 + 0.2);
+              if (Math.abs(perp) <= ew) {
+                if (e === 0 && Math.abs(perp) <= ew * 0.45 && along > 0.04 && along < 0.19) return { rgb: [244, 150, 156], kind: "Light", glyphs: "o*" };
+                const dim = e === 0 ? 1 : 0.82;
+                return { rgb: [248 * dim, 199 * dim, 181 * dim], kind: "Fur", glyphs: "%8" };
+              }
+            }
+          }
+          if (((u - 0.17) / 0.09) ** 2 + ((v + 0.07) / 0.072) ** 2 <= 1) {
+            return u > 0.245 && v > -0.075 ? { rgb: [244, 150, 156], kind: "Light", glyphs: "o*" } : { rgb: [248, 199, 181], kind: "Fur", glyphs: "%8" };
+          }
+          if (((u + 0.05) / (0.2 + 0.03 * stretch)) ** 2 + ((v - 0.02) / 0.125) ** 2 <= 1 || Math.hypot(u + 0.15 + 0.02 * stretch, v - 0.05) <= 0.12 || ((u + 0.14 + 0.07 * stretch) / 0.09) ** 2 + ((v - 0.145 + 0.03 * air) / 0.026) ** 2 <= 1) {
+            return v > 0.08 ? { rgb: [206, 150, 132], kind: "Fur", glyphs: "%8" } : { rgb: [248, 199, 181], kind: "Fur", glyphs: "%8" };
+          }
+          return false;
+        }
+
+        if (sp === "turtle") {
+          if (((u - 0.33) / 0.085) ** 2 + (v / 0.07) ** 2 <= 1 || (u >= 0.22 && u <= 0.27 && Math.abs(v) <= 0.045)) return { rgb: [142, 200, 164], kind: "Plain" };
+          const av = Math.abs(v), fAng = 1.25 - 0.6 * Math.sin(a.phase) * cfg.flipperBeat;
+          const fa = (u - 0.12) * Math.cos(fAng) + (av - 0.17) * Math.sin(fAng), fp = -(u - 0.12) * Math.sin(fAng) + (av - 0.17) * Math.cos(fAng);
+          if (fa >= 0 && fa <= 0.24 && Math.abs(fp) <= 0.045 * (1 - 0.65 * (fa / 0.24))) return { rgb: [130, 190, 154], kind: "Plain" };
+          const rAng = 2.5 + 0.28 * Math.sin(a.phase + 1.4);
+          const ra = (u + 0.20) * Math.cos(rAng) + (av - 0.13) * Math.sin(rAng), rp = -(u + 0.20) * Math.sin(rAng) + (av - 0.13) * Math.cos(rAng);
+          if (ra >= 0 && ra <= 0.11 && Math.abs(rp) <= 0.032 * (1 - 0.5 * (ra / 0.11))) return { rgb: [130, 190, 154], kind: "Plain" };
+          const sr = Math.hypot((u + 0.02) / 0.28, v / 0.22);
+          if (sr <= 1) {
+            if (sr > 0.83) return { rgb: [74, 132, 100], kind: "Dark", glyphs: "=" };
+            if (Math.abs(av - 0.075) < 0.012 || Math.abs(((u + 0.26) * (av < 0.075 ? 1.7 : 1.4)) % 0.16 - 0.08) < 0.01) return { rgb: [40, 84, 62], kind: "Dark" };
+            const b = 0.86 + 0.32 * (1 - sr);
+            return { rgb: [109 * b, 176 * b, 138 * b], kind: "Shine" };
+          }
+          return false;
+        }
+
+        if (sp === "squid") {
+          const cycle = (a.phase / (Math.PI * 2)) % 1;
+          const squeeze = cycle < 0.22 ? smoothstep(0, 0.22, cycle) : 1 - smoothstep(0.22, 1, cycle);
+          const glow = cycle < 0.16 ? smoothstep(0, 0.16, cycle) : Math.exp(-4.5 * (cycle - 0.16));
+          if (((u + 0.06) / 0.065) ** 2 + (v / 0.065) ** 2 <= 1) return { rgb: [224, 96, 150], kind: "Plain" };
+          if (u >= -0.02 && u <= 0.52) {
+            const s = (u + 0.02) / 0.54, hw = 0.1 * (1 - 0.16 * squeeze) * Math.sqrt(Math.max(0, 1 - Math.pow(s, 2.4)));
+            if (Math.abs(v) <= hw) {
+              if (Math.abs(v) > hw * 0.82) return { rgb: [255, 200, 226], kind: "Bright", glyphs: ":;" };
+              if (Math.abs(v) < 0.012) return { rgb: [255, 200, 226], kind: "Bright", glyphs: "|" };
+              if (hash2(Math.round(u * 40) + Math.floor(t * 2), Math.round(v * 40) + a.id) < 0.14) return { rgb: [150, 40, 96], kind: "Dark", glyphs: "%#" };
+              const boost = 1 + 0.25 * (1 - Math.abs(v) / Math.max(0.01, hw)) + 0.2 * glow * cfg.pulseGlow;
+              return { rgb: [232 * boost, 106 * boost, 160 * boost], kind: "Shine" };
+            }
+            if (s >= 0.62 && Math.abs(v) <= hw + 0.11 * Math.sin(((s - 0.62) / 0.38) * Math.PI)) return { rgb: [242, 132, 184], kind: "Soft" };
+          }
+          return false;
+        }
+
+        if (sp === "owl") {
+          const flap = Math.pow(0.5 + 0.5 * Math.cos(a.phase), 0.8), opening = Math.max(0.3, (0.55 + 0.45 * flap) * (1 - 0.5 * a.tuck));
+          const fr = Math.hypot(u - 0.13, v);
+          if (fr <= 0.1) {
+            if (fr > 0.078) return { rgb: [128, 100, 70], kind: "Dark" };
+            if (u < 0.11 && Math.abs(v) < 0.022) return { rgb: [128, 100, 70], kind: "Dark", glyphs: "v" };
+            return { rgb: [244, 232, 206], kind: "Plain" };
+          }
+          if (((u + 0.06) / 0.16) ** 2 + (v / 0.085) ** 2 <= 1) {
+            return (Math.abs(((u + 0.2) * 18) % 1 - 0.5) < 0.16 && Math.abs(v) < 0.055) ? { rgb: [150, 118, 82], kind: "Dark", glyphs: "v" } : { rgb: [217, 195, 160], kind: "Fur", glyphs: "%8" };
+          }
+          if (u >= -0.34 && u <= -0.18 && Math.abs(v) <= 0.065) {
+            const bar = Math.floor((u + 0.34) * 32) % 2 === 0;
+            return { rgb: bar ? [150, 118, 82] : [217, 195, 160], kind: bar ? "Dark" : "Plain" };
+          }
+          const av = Math.abs(v), maxSpan = 0.06 + 0.5 * opening;
+          if (av >= 0.06 && av <= maxSpan) {
+            const s = (av - 0.06) / (0.5 * opening);
+            const lead = 0.12 - 0.04 * s - 0.06 * s * s, trail = -0.18 + 0.08 * s + 0.012 * Math.sin(s * 28);
+            if (u <= lead && u >= trail) {
+              if (s > 0.8 && Math.sin(s * 85) < -0.45 && u < lead - 0.03) return false;
+              if (u > lead - 0.045 && s < 0.65) return { rgb: [238, 220, 184], kind: "Plain" };
+              if (Math.abs(((u - trail) * 24) % 1 - 0.5) < 0.14) return { rgb: [150, 118, 82], kind: "Dark" };
+              const shade = 0.9 + 0.15 * ((u - trail) / (lead - trail));
+              return { rgb: [217 * shade, 195 * shade, 160 * shade], kind: "Plain" };
+            }
+          }
+          return false;
+        }
+
+        if (sp === "fish") {
+          const wingOpen = a.leapProgress < 1 && a.leapProgress >= 0.16 && a.leapProgress <= 0.72 ? 1.0 : 0.42;
+          if (u >= -0.30 && u <= 0.32) {
+            const hw = 0.082 * Math.sin(Math.pow((u + 0.30) / 0.62, 0.75) * Math.PI);
+            if (Math.abs(v) <= hw) {
+              if (v < -hw * 0.35) return { rgb: [62, 150, 150], kind: "Dark", glyphs: "=:" };
+              if (v > hw * 0.35) return { rgb: [224, 250, 246], kind: "Light", glyphs: "o." };
+              return { rgb: [133, 227, 221], kind: "Shine" };
+            }
+          }
+          if (u >= -0.46 && u < -0.28) {
+            const ts = (-0.28 - u) / 0.18;
+            if ((v <= -0.14 * ts && v >= -0.14 * ts - 0.03) || (v >= 0.16 * ts - 0.03 && v <= 0.16 * ts)) return { rgb: [133, 227, 221], kind: "Soft", glyphs: ".:" };
+          }
+          const av = Math.abs(v) / wingOpen, angP = Math.atan2(u - 0.12, av);
+          if (angP >= -1.2 && angP <= -0.12) {
+            const fs = (angP + 1.2) / 1.08;
+            if (Math.hypot(u - 0.12, av) <= 0.46 * (0.35 + 0.65 * Math.sin(Math.pow(fs, 0.65) * Math.PI))) {
+              return Math.abs((fs * 8) % 1 - 0.5) < 0.08 ? { rgb: [92, 190, 186], kind: "Line" } : { rgb: [160, 238, 232], kind: "Soft", glyphs: ".:" };
+            }
+          }
+          return false;
+        }
+
+        if (sp === "eagle") {
+          const flap = Math.pow(0.5 + 0.5 * Math.cos(a.phase), 0.8);
+          let arm = Math.max(0.12, 0.25 + 0.75 * (flap * (1 - a.glide) + a.glide));
+          let hand = arm, sweep = 0;
+          if (cfg.foldingFlap) {
+            const cyc = (a.phase / (Math.PI * 2)) % 1;
+            const fold = cyc > 0.6 ? Math.sin(((cyc - 0.6) / 0.4) * Math.PI) * (1 - a.glide) : 0;
+            hand = Math.max(0.15, arm * (1 - 0.45 * fold));
+            sweep = 1.05 * fold;
+          }
+          const light = 0.82 + 0.18 * arm;
+          if (((u - 0.215) / 0.075) ** 2 + (v / 0.048) ** 2 <= 1) return { rgb: [252, 252, 255], kind: "Light", glyphs: "o." };
+          if (u > 0.28 && u <= 0.33 && Math.abs(v) <= 0.022 * (1 - (u - 0.28) / 0.05)) return { rgb: [240, 190, 70], kind: "Dark", glyphs: "@v" };
+          if ((u / 0.17) ** 2 + (v / 0.062) ** 2 <= 1) return { rgb: [242, 244, 250], kind: "Plain" };
+          if (u >= -0.38 && u <= -0.14 && Math.abs(v) <= lerp(0.045, 0.12, (-0.14 - u) / 0.24)) return { rgb: [248, 249, 255], kind: "Plain" };
+          const av = Math.abs(v), wristY = 0.05 + 0.20 * arm, tipY = wristY + 0.29 * hand;
+          if (av >= 0.05 && av <= tipY) {
+            let s, wu = u;
+            if (av <= wristY) { s = ((av - 0.05) / (0.20 * arm)) * 0.41; }
+            else { const hs = (av - wristY) / (0.29 * hand); s = 0.41 + hs * 0.59; wu = u + hs * 0.29 * Math.sin(sweep); }
+            const lead = 0.13 + 0.02 * s - 0.07 * s * s, trail = -0.115 + 0.025 * s + (s < 0.74 ? 0.012 * Math.cos(s * 16 * Math.PI) : 0);
+            if (wu <= lead && wu >= trail) {
+              if (s > 0.7 && Math.sin(s * 95) < -0.42 && wu < lead - 0.03) return false;
+              if (s > 0.72) return { rgb: [112 * light, 120 * light, 144 * light], kind: "Dark", glyphs: "=#" };
+              if (wu < trail + 0.045) return { rgb: [150 * light, 158 * light, 180 * light], kind: "Dark", glyphs: "=#" };
+              return { rgb: [236 * light, 238 * light, 246 * light], kind: "Plain" };
+            }
+          }
+          return false;
+        }
+        return false;
+      }
+
+      const SUB_OFFSETS = [[0.50, 0.50], [0.25, 0.30], [0.75, 0.30], [0.25, 0.72], [0.75, 0.72]];
+      const PLAIN_RAMP = ".:;+=*%#", EDGE_HIGH = ":;", EDGE_LOW = ".,'`";
+
+      function renderAnimal(a, t) {
+        const sp = activeSpecies.id;
+        let drawX = a.x, drawY = a.y, drawSpan = a.span, drawHeading = a.heading, extraFog = 0;
+
+        if (sp === "moth") drawHeading += 0.06 * Math.sin(a.phase);
+        else if (sp === "rabbit") {
+          const air = Math.max(0, Math.sin(Math.PI * a.hop));
+          drawY -= 0.16 * a.span * air;
+          drawSpan *= 1 + 0.08 * air;
+          const faceRight = Math.cos(a.heading) >= 0;
+          const slope = clamp(Math.atan2(a.vy, Math.abs(a.vx) + 1) * 0.35, -0.6, 0.6);
+          drawHeading = faceRight ? slope : Math.PI - slope;
+        } else if (sp === "fish") {
+          if (a.leapProgress < 1) {
+            const arc = 4 * a.leapProgress * (1 - a.leapProgress) * cfg.leapHeight;
+            drawSpan *= 1 + 0.35 * arc;
+            drawY -= arc * a.span * 0.35;
+          } else {
+            extraFog = 0.22;
+            drawHeading += 0.05 * Math.sin(t * 4 + a.id);
+          }
+        }
+
+        const mirrorY = (sp === "rabbit" && Math.cos(a.heading) < 0) ? -1 : 1;
+        const cosH = Math.cos(drawHeading), sinH = Math.sin(drawHeading);
+        const fog = clamp((1 - a.depth) * cfg.fog + extraFog, 0, 0.96), radPx = 0.85 * drawSpan;
+        const cMin = Math.max(0, Math.floor((drawX - radPx) / cw)), cMax = Math.min(cols - 1, Math.ceil((drawX + radPx) / cw));
+        const rMin = Math.max(0, Math.floor((drawY - radPx) / ch)), rMax = Math.min(rows - 1, Math.ceil((drawY + radPx) / ch));
+        const flickerTick = Math.floor(t * 6), sparkleTick = Math.floor(t * 2.4);
+
+        for (let r = rMin; r <= rMax; r++) {
+          for (let c = cMin; c <= cMax; c++) {
+            let hits = 0, centerSample = null, anySample = null;
+            for (let s = 0; s < 5; s++) {
+              const px = (c + SUB_OFFSETS[s][0]) * cw - drawX, py = (r + SUB_OFFSETS[s][1]) * ch - drawY;
+              const u = (px * cosH + py * sinH) / drawSpan, v = ((-px * sinH + py * cosH) / drawSpan) * mirrorY;
+              const res = sampleAnimalCell(a, u, v, t);
+              if (res) { hits++; if (s === 0) centerSample = res; if (!anySample) anySample = res; }
+            }
+            if (hits === 0) continue;
+            const sample = centerSample || anySample, coverage = hits / 5;
+            const px0 = (c + 0.5) * cw - drawX, py0 = (r + 0.5) * ch - drawY;
+            const cellHash = hash2(a.id * 131 + Math.round(((px0 * cosH + py0 * sinH) / drawSpan) * 28), Math.round(((-px0 * sinH + py0 * cosH) / drawSpan) * 28) * 97 + a.id);
+            const flicker = 1 + (hash2(c + flickerTick * 31, r * 17) - 0.5) * 0.06;
+            let [rr, gg, bb] = rotateHue(sample.rgb[0], sample.rgb[1], sample.rgb[2], cfg.hue);
+            rr *= flicker; gg *= flicker; bb *= flicker;
+
+            if (!centerSample || coverage < 0.6 || sample.kind === "Line") {
+              const edgeFog = clamp(fog + 0.55 - 0.45 * coverage, 0, 1);
+              const pool = sample.kind === "Line" ? ".:+*" : (coverage >= 0.5 ? EDGE_HIGH : EDGE_LOW);
+              plotStroke(c, r, [lerp(rr, 6, edgeFog), lerp(gg, 7, edgeFog), lerp(bb, 12, edgeFog)], pool[Math.floor(cellHash * pool.length) % pool.length], false);
+              continue;
+            }
+
+            let fillR = lerp(rr, 6, fog), fillG = lerp(gg, 7, fog), fillB = lerp(bb, 12, fog);
+            let gR = fillR * 0.42, gG = fillG * 0.42, gB = fillB * 0.42;
+            let glyphSet = sample.glyphs || PLAIN_RAMP, sparkleRate = 0;
+            const kind = sample.kind || "Plain";
+
+            if (kind === "Plain") sparkleRate = cfg.sparkle / 3;
+            else if (kind === "Shine") {
+              const wave = 1 - 0.4 * cfg.shimmer + cfg.shimmer * Math.sin(2.2 * t + 9 * ((px0 * cosH + py0 * sinH) / drawSpan) + 6 * ((-px0 * sinH + py0 * cosH) / drawSpan) + 2 * drawHeading);
+              fillR *= wave; fillG *= wave; fillB *= wave; gR = fillR * 0.42; gG = fillG * 0.42; gB = fillB * 0.42; sparkleRate = cfg.sparkle;
+            } else if (kind === "Dark") { gR = fillR * 1.7 + 34; gG = fillG * 1.7 + 30; gB = fillB * 1.7 + 30; glyphSet = sample.glyphs || "#%@"; }
+            else if (kind === "Light") { gR = fillR * 0.4; gG = fillG * 0.4; gB = fillB * 0.4; glyphSet = sample.glyphs || "o*"; }
+            else if (kind === "Fur") { gR = fillR * 1.6 + 44; gG = fillG * 1.6 + 40; gB = fillB * 1.6 + 36; glyphSet = sample.glyphs || "8#@"; }
+            else if (kind === "Soft") { const sf = Math.min(1, 0.62 + 0.38 * fog); fillR = lerp(rr, 6, sf); fillG = lerp(gg, 7, sf); fillB = lerp(bb, 12, sf); gR = rr; gG = gg; gB = bb; sparkleRate = cfg.sparkle * 0.5; }
+            else if (kind === "Bright") { fillR *= 0.58; fillG *= 0.58; fillB *= 0.58; gR = rr * 1.05 + 50; gG = gg * 1.05 + 50; gB = bb * 1.05 + 50; glyphSet = sample.glyphs || ".:*"; sparkleRate = cfg.sparkle * 0.7; }
+
+            let chosenChar = glyphSet === PLAIN_RAMP
+              ? PLAIN_RAMP[clamp(Math.floor((1 - clamp((0.299 * fillR + 0.587 * fillG + 0.114 * fillB) / 255, 0, 1)) * 7) + (cellHash < 0.33 ? -1 : cellHash > 0.66 ? 1 : 0), 0, 7)]
+              : glyphSet[Math.floor(cellHash * glyphSet.length) % glyphSet.length];
+
+            const spHash = hash2(c * 53 + sparkleTick * 19, r * 79 + a.id);
+            const isSparkle = spHash < sparkleRate;
+            if (isSparkle) {
+              const pal = spHash < sparkleRate * 0.34 ? [255, 255, 255] : spHash < sparkleRate * 0.67 ? [210, 232, 255] : [195, 248, 255];
+              gR = pal[0]; gG = pal[1]; gB = pal[2];
+            }
+            plotSolid(c, r, [clamp(fillR, 0, 255), clamp(fillG, 0, 255), clamp(fillB, 0, 255)], [clamp(gR, 0, 255), clamp(gG, 0, 255), clamp(gB, 0, 255)], chosenChar, isSparkle);
+          }
+        }
+
+        const toScreen = (lu, lv) => { const vy = lv * mirrorY; return [drawX + (lu * cosH - vy * sinH) * drawSpan, drawY + (lu * sinH + vy * cosH) * drawSpan]; };
+        const plotEye = (lu, lv, fill = [235, 240, 250], dot = [18, 20, 28]) => { const [ex, ey] = toScreen(lu, lv); plotSolid(Math.floor(ex / cw), Math.floor(ey / ch), fill, dot, "●", false); };
+
+        if (sp === "moth") {
+          const antCol = rotateHue(214, 170, 130, cfg.hue);
+          [-1, 1].forEach(side => {
+            const [x0, y0] = toScreen(0.17, 0.014 * side);
+            const [x1, y1] = toScreen(0.36, (0.13 + 0.012 * Math.sin(t * 5 + a.id)) * side);
+            drawLineCells(x0, y0, x1, y1, antCol);
+          });
+          const [wx, wy] = toScreen(-0.1, 0.45);
+          shedTrail(wx, wy, 0.018 * (0.4 + Math.max(0, -Math.sin(a.phase))) * a.depth);
+        } else if (sp === "rabbit") {
+          plotEye(0.20, -0.09, [252, 246, 244], [24, 18, 20]);
+        } else if (sp === "turtle") {
+          plotEye(0.37, -0.045, [190, 232, 205], [16, 28, 22]);
+          plotEye(0.37, 0.045, [190, 232, 205], [16, 28, 22]);
+          const [bx, by] = toScreen(-0.30, 0);
+          shedTrail(bx, by, 0.025 * a.depth);
+        } else if (sp === "squid") {
+          plotEye(-0.055, -0.06, [255, 220, 238], [28, 12, 22]);
+          plotEye(-0.055, 0.06, [255, 220, 238], [28, 12, 22]);
+          const armCol = rotateHue(232, 104, 168, cfg.hue);
+          for (let i = 0; i < 8; i++) {
+            const spread = ((i / 7) - 0.5) * 0.12, len = 0.42 * cfg.armLength * (0.85 + 0.3 * hash2(a.id, i));
+            let [px, py] = toScreen(-0.08, spread);
+            for (let seg = 1; seg <= 6; seg++) {
+              const s = seg / 6;
+              const [nx, ny] = toScreen(-0.08 - len * s, spread * (1 + s * 0.6) + 0.035 * Math.sin(a.phase - 3.5 * s + 1.3 * i) * s);
+              drawLineCells(px, py, nx, ny, armCol);
+              px = nx; py = ny;
+            }
+          }
+          [-1, 1].forEach(side => {
+            let [px, py] = toScreen(-0.08, 0.03 * side);
+            for (let seg = 1; seg <= 8; seg++) {
+              const s = seg / 8;
+              const [nx, ny] = toScreen(-0.08 - 0.78 * cfg.armLength * s, 0.05 * side + 0.045 * Math.sin(a.phase - 4 * s + side) * s);
+              drawLineCells(px, py, nx, ny, armCol, seg === 8 ? "@" : ":");
+              px = nx; py = ny;
+            }
+            shedTrail(px, py, 0.015 * a.depth);
+          });
+        } else if (sp === "owl") {
+          plotEye(0.135, -0.045, [250, 186, 58], [14, 12, 10]);
+          plotEye(0.135, 0.045, [250, 186, 58], [14, 12, 10]);
+          if (a.state === "swoop") {
+            const [tx, ty] = toScreen(-0.25, 0);
+            shedTrail(tx, ty, 0.035 * a.depth);
+          }
+        } else if (sp === "fish") {
+          plotEye(0.24, -0.032, [224, 250, 246], [14, 26, 28]);
+        } else if (sp === "eagle" && drawSpan > 55) {
+          const ey = Math.max(0.026, cw / drawSpan);
+          plotEye(0.225, -ey, [244, 198, 72], [16, 16, 20]);
+          plotEye(0.225, ey, [244, 198, 72], [16, 16, 20]);
+        }
+      }
+
+      function stepSimulation(dt) {
+        simTime += dt;
+        const base = getBaseSize();
+        const targetPop = clamp(
+          Math.round((viewW * viewH) / (activeSpecies.area * Math.pow(base / activeSpecies.scale / 160, 2)) * cfg.density),
+          1,
+          200
+        );
+        while (animals.length > targetPop) animals.splice(Math.floor(Math.random() * animals.length), 1);
+        while (animals.length < targetPop) spawnAnimal(Math.random() < 0.5);
+        animals.sort((a, b) => a.roll - b.roll);
+
+        const baseCourse = getCourseRad();
+        const groupCourse = baseCourse + cfg.sway * (Math.sin(0.13 * simTime) + 0.5 * Math.sin(0.31 * simTime + 1.7));
+
+        if (activeSpecies.id === "turtle" && pellets.length) {
+          for (let i = pellets.length - 1; i >= 0; i--) {
+            const p = pellets[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= Math.exp(-0.8 * dt); p.vy *= Math.exp(-0.8 * dt); p.age += dt;
+            if (p.age >= 14) pellets.splice(i, 1);
+          }
+        }
+        if (activeSpecies.id === "squid") {
+          for (const m of marineSnow) {
+            m.y += m.vy * dt; m.x += Math.sin(simTime * 0.8 + m.phase) * 4 * dt;
+            if (m.y > viewH) { m.y = 0; m.x = Math.random() * viewW; }
+          }
+        }
+
+        for (let i = 0; i < animals.length; i++) {
+          const a = animals[i];
+          a.span = base * a.depth * cfg.size;
+          const cruise = activeSpecies.speed * (0.55 + 0.45 * a.depth) * cfg.speed;
+          const aim = groupCourse + a.bias * cfg.spread;
+          if (a.startleTimer > 0) a.startleTimer = Math.max(0, a.startleTimer - dt);
+
+          let sepX = 0, sepY = 0;
+          if (cfg.separation > 0) {
+            const reach = activeSpecies.id === "eagle" ? 0.45 : 0.7;
+            for (let j = 0; j < animals.length; j++) {
+              if (i === j) continue;
+              const b = animals[j];
+              if (Math.abs(a.depth - b.depth) >= 0.18) continue;
+              const minDist = (a.span + b.span) * reach, dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
+              if (d > 0.01 && d < minDist) {
+                const push = ((minDist - d) / minDist) * cfg.separation;
+                sepX += (dx / d) * push; sepY += (dy / d) * push;
+              }
+            }
+          }
+
+          const sp = activeSpecies.id;
+          if (sp === "moth") {
+            if (!a.gliding && a.startleTimer <= 0 && Math.random() < 0.35 * cfg.glide * dt) { a.gliding = true; a.stateTimer = 0.5 + Math.random() * 0.9; }
+            if (a.gliding) { a.stateTimer -= dt; a.glide = lerp(a.glide, 1, clamp(6 * dt, 0, 1)); if (a.stateTimer <= 0) a.gliding = false; }
+            else a.glide = lerp(a.glide, 0, clamp(6 * dt, 0, 1));
+            const spd = Math.hypot(a.vx, a.vy);
+            a.phase += dt * 2.6 * Math.PI * 2 * cfg.flapRate * (0.8 + 0.6 * clamp(spd / Math.max(1, cruise), 0, 1.5)) * (1 - 0.9 * a.glide);
+            const down = Math.max(0, -Math.sin(a.phase));
+            a.vx += ((Math.cos(aim) * (cruise + 1.4 * cruise * down * (1 - a.glide)) - a.vx) * cfg.grip + sepX) * dt;
+            a.vy += ((Math.sin(aim) * (cruise + 1.4 * cruise * down * (1 - a.glide)) - a.vy) * cfg.grip + sepY) * dt;
+          } else if (sp === "rabbit") {
+            a.alarm = Math.max(0, a.alarm - 0.7 * dt);
+            if (a.startleTimer > 0) a.state = "run";
+            else if ((a.stateTimer -= dt) <= 0) {
+              if (a.state === "run" && cfg.pause > 0) { a.state = "rest"; a.stateTimer = (0.3 + Math.random() * 1.1) * cfg.pause; }
+              else { a.state = "run"; a.stateTimer = (0.5 + Math.random() * 1.1) * cfg.burst; }
+            }
+            if (a.state === "run") {
+              const runAim = a.startleTimer > 0 ? a.heading : aim;
+              const spdMul = a.startleTimer > 0 ? (1 + 2.2 * cfg.scare * (a.startleTimer / 1.5)) : 1;
+              a.vx += ((Math.cos(runAim) * cruise * spdMul - a.vx) * (2 * cfg.grip) + sepX) * dt;
+              a.vy += ((Math.sin(runAim) * cruise * spdMul - a.vy) * (2 * cfg.grip) + sepY) * dt;
+            } else { a.vx *= Math.exp(-8 * dt); a.vy *= Math.exp(-8 * dt); }
+            const spd = Math.hypot(a.vx, a.vy);
+            a.hop = spd > 12 ? 1 : lerp(a.hop, 0, clamp(8 * dt, 0, 1));
+            const prev = Math.floor(a.phase);
+            a.phase += dt * Math.max(spd, 30 * a.hop) * cfg.hopSpeed / Math.max(4, 0.32 * a.span);
+            if (Math.floor(a.phase) > prev && spd > 15) stampTrail(a.x, a.y + 0.14 * a.span, 0, 0.5 * a.depth);
+          } else if (sp === "turtle") {
+            let targetAim = aim + cfg.meander * 0.6 * Math.sin(0.35 * simTime + 1.7 * a.id), spdMult = 0.85 + 0.25 * Math.sin(0.5 * simTime + a.id), turnCap = 0.9 * cfg.grip;
+            let nearest = null, bestD = cfg.foodRange;
+            for (const p of pellets) { const d = Math.hypot(p.x - a.x, p.y - a.y); if (d < bestD) { bestD = d; nearest = p; } }
+            if (nearest) {
+              targetAim = Math.atan2(nearest.y - a.y, nearest.x - a.x); spdMult = lerp(1.1, 1.8, 1 - bestD / cfg.foodRange); turnCap = 2.6;
+              if (bestD <= 0.32 * a.span + 6) { stampTrail(nearest.x, nearest.y, 1, 0.7); pellets.splice(pellets.indexOf(nearest), 1); }
+            }
+            const curAng = Math.atan2(a.vy, a.vx);
+            const diff = ((targetAim - curAng + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+            const nextAng = curAng + clamp(diff, -turnCap * dt, turnCap * dt);
+            const spd = cruise * spdMult;
+            a.vx = Math.cos(nextAng) * spd + sepX * dt; a.vy = Math.sin(nextAng) * spd + sepY * dt;
+            a.phase += dt * (1.4 + spd / 40) * cfg.flipperBeat;
+          } else if (sp === "squid") {
+            a.phase += dt * Math.PI * 2 * 0.6 * cfg.pulseRate * (0.9 + 0.2 * a.roll);
+            if (((a.phase / (Math.PI * 2)) % 1) < 0.22) {
+              a.vx += Math.cos(a.heading) * 6.2 * cruise * cfg.pulsePower * dt;
+              a.vy += Math.sin(a.heading) * 6.2 * cruise * cfg.pulsePower * dt;
+            }
+            a.vx += (sepX - 1.4 * a.vx) * dt; a.vy += (sepY - 1.4 * a.vy) * dt;
+            const diff = ((aim - a.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+            a.heading += clamp(diff, -0.6 * cfg.grip * dt, 0.6 * cfg.grip * dt);
+          } else if (sp === "owl") {
+            if ((a.stateTimer -= dt) <= 0) {
+              if (a.state === "hover") { a.state = "swoop"; a.stateTimer = 0.15 + Math.random() * 0.30; }
+              else if (a.state === "swoop") { if (Math.random() < cfg.cruising) { a.state = "cruise"; a.stateTimer = 1.2 + Math.random() * 3.3; } else { a.state = "hover"; a.stateTimer = clamp(-Math.log(Math.random()) * 0.7, 0.15, 3) * cfg.hover; } }
+              else { if (Math.random() < 0.35) { a.state = "swoop"; a.stateTimer = 0.15 + Math.random() * 0.30; } else { a.state = "hover"; a.stateTimer = clamp(-Math.log(Math.random()) * 0.7, 0.15, 3) * cfg.hover; } }
+            }
+            a.tuck = lerp(a.tuck, a.state === "swoop" ? 1 : 0, clamp(8 * dt, 0, 1));
+            a.phase += dt * Math.PI * 2 * (a.state === "hover" ? 3.4 : 2.2) * cfg.wingbeat * (1 - 0.85 * a.tuck);
+            if (a.state === "hover") { a.vx += ((Math.cos(aim) * cruise * 0.25 - a.vx) * cfg.grip + Math.cos(simTime * 2.2 + a.id) * 40 + sepX) * dt; a.vy += ((Math.sin(aim) * cruise * 0.25 - a.vy) * cfg.grip + Math.sin(simTime * 4.4 + a.id) * 40 + sepY) * dt; }
+            else if (a.state === "swoop") { a.vx += ((Math.cos(aim) * 4 * cruise * cfg.swoopSpeed - a.vx) * 14 + sepX) * dt; a.vy += ((Math.sin(aim) * 4 * cruise * cfg.swoopSpeed - a.vy) * 14 + sepY) * dt; }
+            else { const w = aim + 0.35 * Math.sin(simTime * 0.8 + a.id); a.vx += ((Math.cos(w) * cruise - a.vx) * cfg.grip + sepX) * dt; a.vy += ((Math.sin(w) * cruise - a.vy) * cfg.grip + sepY) * dt; }
+          } else if (sp === "fish") {
+            if (a.leapProgress < 1) {
+              a.leapProgress = Math.min(1, a.leapProgress + dt / a.leapDuration);
+              a.x = lerp(a.leapStartX, a.leapEndX, a.leapProgress); a.y = lerp(a.leapStartY, a.leapEndY, a.leapProgress);
+              if (a.leapProgress >= 1) {
+                stampTrail(a.x, a.y, 2, 0.7 * a.depth);
+                a.waitTimer = (0.5 + Math.random() * 1.7) / Math.max(0.1, cfg.howOften * cfg.speed);
+                a.heading = aim + (Math.random() * 2 - 1) * 0.7 * cfg.spread;
+              }
+            } else if ((a.waitTimer -= dt) <= 0) {
+              const dist = a.span * (2.4 + Math.random() * 1.2) * cfg.leapLength * cfg.speed;
+              a.leapStartX = a.x; a.leapStartY = a.y; a.leapEndX = a.x + Math.cos(a.heading) * dist; a.leapEndY = a.y + Math.sin(a.heading) * dist;
+              a.leapDuration = (0.42 + Math.random() * 0.13) * Math.sqrt(Math.max(0.1, cfg.leapLength)); a.leapProgress = 0;
+            }
+          } else if (sp === "eagle") {
+            if (!a.gliding && Math.random() < 0.25 * cfg.glide * dt) { a.gliding = true; a.stateTimer = 1 + Math.random() * 1.5; }
+            if (a.gliding) { a.stateTimer -= dt; a.glide = lerp(a.glide, 1, clamp(3 * dt, 0, 1)); if (a.stateTimer <= 0) a.gliding = false; }
+            else a.glide = lerp(a.glide, 0, clamp(3 * dt, 0, 1));
+            a.phase += dt * Math.PI * 2 * 1.25 * cfg.wingbeat * a.pace * (1 - 0.92 * a.glide);
+            a.vx += ((Math.cos(aim) * cruise - a.vx) * cfg.grip + sepX) * dt; a.vy += ((Math.sin(aim) * cruise - a.vy) * cfg.grip + sepY) * dt;
+          }
+
+          if (sp !== "fish") {
+            const maxSpd = (sp === "eagle" ? 1.6 : 2.2) * cruise + (a.startleTimer > 0 ? 300 : 0);
+            const spd = Math.hypot(a.vx, a.vy);
+            if (spd > maxSpd) { a.vx = (a.vx / spd) * maxSpd; a.vy = (a.vy / spd) * maxSpd; }
+            a.x += a.vx * dt; a.y += a.vy * dt;
+            if (sp !== "squid" && spd > 2) {
+              const diff = ((Math.atan2(a.vy, a.vx) - a.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+              const turnRate = sp === "rabbit" ? (a.startleTimer > 0 ? 10 : 3) : 4;
+              a.heading += clamp(diff, -turnRate * dt, turnRate * dt);
+            }
+          }
+
+          const dirX = Math.cos(baseCourse), dirY = Math.sin(baseCourse);
+          const past = (dirX > 0.1 && a.x > viewW + a.span) || (dirX < -0.1 && a.x < -a.span) || (dirY > 0.1 && a.y > viewH + a.span) || (dirY < -0.1 && a.y < -a.span);
+          const wayOff = a.x < -3 * a.span || a.x > viewW + 3 * a.span || a.y < -3 * a.span || a.y > viewH + 3 * a.span;
+          if (past || wayOff) {
+            const wx = Math.abs(dirX) * viewH, wy = Math.abs(dirY) * viewW;
+            if (Math.random() * (wx + wy) < wx) { a.x = dirX >= 0 ? -a.span : viewW + a.span; a.y = Math.random() * viewH; }
+            else { a.x = Math.random() * viewW; a.y = dirY >= 0 ? -a.span : viewH + a.span; }
+            if (sp === "fish") { a.leapProgress = 1; a.waitTimer = 0.2; }
+          }
+        }
+
+        const decay = Math.exp(-dt * cfg.trailFade);
+        const nextTrail = new Float32Array(trailEnergy.length);
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const idx = r * cols + c, self = trailEnergy[idx];
+            const diff = ((4 * self + (r > 0 ? trailEnergy[idx - cols] : self) + (r < rows - 1 ? trailEnergy[idx + cols] : self) + (c > 0 ? trailEnergy[idx - 1] : self) + (c < cols - 1 ? trailEnergy[idx + 1] : self)) / 8) * decay;
+            nextTrail[idx] = diff > 0.004 ? diff : 0;
+          }
+        }
+        trailEnergy = nextTrail;
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (reducedMotion) return;
+        const x = e.clientX, y = e.clientY;
+        if (activeSpecies.id === "turtle") {
+          for (let i = 0; i < 9; i++) {
+            if (pellets.length >= 60) pellets.shift();
+            const ang = Math.random() * Math.PI * 2, rad = Math.random() * 70, spd = 4 + Math.random() * 10;
+            const px = x + Math.cos(ang) * rad, py = y + Math.sin(ang) * rad;
+            pellets.push({ x: px, y: py, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, age: 0 });
+            stampTrail(px, py, 1, 0.5);
+          }
+          return;
+        }
+        stampTrail(x, y, 6, 1.4);
+        for (const a of animals) {
+          const d = Math.hypot(a.x - x, a.y - y);
+          if (d >= 240) continue;
+          const k = 1 - d / 240, away = Math.atan2(a.y - y, a.x - x);
+          if (activeSpecies.id === "moth") { a.vx += Math.cos(away) * k * 420 * a.depth; a.vy += Math.sin(away) * k * 420 * a.depth; a.startleTimer = 0.8; a.gliding = false; }
+          else if (activeSpecies.id === "rabbit" && cfg.scare > 0) { const fleeAng = away + (Math.random() * 2 - 1) * 0.35; const fleeSpd = activeSpecies.speed * a.depth * cfg.speed * (2.5 + 3 * k) * cfg.scare; a.heading = fleeAng; a.vx = Math.cos(fleeAng) * fleeSpd; a.vy = Math.sin(fleeAng) * fleeSpd; a.startleTimer = 1.4; a.alarm = 1; a.state = "run"; }
+          else if (activeSpecies.id === "squid") { a.phase = 0; a.vx += Math.cos(a.heading) * 260 * k * a.depth; a.vy += Math.sin(a.heading) * 260 * k * a.depth; }
+          else if (activeSpecies.id === "owl") { a.state = "swoop"; a.stateTimer = 0.4; }
+          else if (activeSpecies.id === "eagle") { a.vx += Math.cos(away) * k * 280 * a.depth; a.vy += Math.sin(away) * k * 280 * a.depth; a.startleTimer = 0.8; }
+        }
+      });
+
+      function renderFrame(t) {
+        cellState.fill(0);
+        if (activeSpecies.id === "squid") {
+          const snowCol = rotateHue(255, 176, 214, cfg.hue);
+          for (const m of marineSnow) {
+            const fade = 0.35 + 0.35 * Math.sin(t * 2 + m.phase);
+            plotStroke(Math.floor(m.x / cw), Math.floor(m.y / ch), [snowCol[0] * fade, snowCol[1] * fade, snowCol[2] * fade], m.star ? "*" : ".");
+          }
+        }
+        if (activeSpecies.id === "turtle") {
+          const foodCol = rotateHue(190, 226, 150, cfg.hue);
+          for (const p of pellets) {
+            const fade = p.age > 9.8 ? (1 - p.age / 14) / 0.3 : 1;
+            plotStroke(Math.floor(p.x / cw), Math.floor(p.y / ch), [foodCol[0] * fade, foodCol[1] * fade, foodCol[2] * fade], p.age < 7 ? "o" : ".");
+          }
+        }
+        for (let i = 0; i < animals.length; i++) renderAnimal(animals[i], t);
+
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(bgCanvas, 0, 0);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const [tr, tg, tb] = rotateHue(...activeSpecies.trailColor, cfg.hue);
+        const sqBase = Math.max(2, Math.round(0.19 * cw));
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const idx = r * cols + c;
+            if (cellState[idx] === 2) continue;
+            const e = trailEnergy[idx];
+            if (e <= 0.01) continue;
+            const step = Math.min(6, Math.ceil(clamp(e, 0, 1) * 6));
+            const alpha = (0.85 * (step / 6)) * (0.75 + 0.25 * Math.sin(5 * t + hash2(c, r) * 40));
+            const sz = e > 0.6 ? sqBase + 1 : sqBase;
+            ctx.fillStyle = `rgba(${Math.round(tr)},${Math.round(tg)},${Math.round(tb)},${alpha.toFixed(3)})`;
+            ctx.fillRect(Math.round(c * cw + cw * 0.5 - sz / 2), Math.round(r * ch + ch * 0.6 - sz / 2), sz, sz);
+          }
+        }
+
+        ctx.font = `600 ${fontSize}px ${canvasFontFamily}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const idx = r * cols + c, st = cellState[idx];
+            if (st === 0) continue;
+            const x = c * cw, y = r * ch;
+            if (st === 2) { ctx.fillStyle = `rgb(${cellR[idx]},${cellG[idx]},${cellB[idx]})`; ctx.fillRect(x + 1, y + 1, cw - 1, ch - 1); }
+            if (cellChar[idx]) { ctx.fillStyle = `rgb(${glyphR[idx]},${glyphG[idx]},${glyphB[idx]})`; ctx.fillText(cellChar[idx], x + cw * 0.5, y + ch * 0.5 + 1); }
+          }
+        }
+      }
+
+      let isVisible = true, lastTime = 0, accumulator = 0;
+      new IntersectionObserver((entries) => { isVisible = entries[0]?.isIntersecting ?? true; }).observe(canvas);
+      window.addEventListener("resize", () => rebuildGrid(true));
+
+      function loop(now) {
+        requestAnimationFrame(loop);
+        if (!isVisible) { lastTime = now; return; }
+        if (!lastTime) lastTime = now;
+        accumulator += Math.min(0.1, (now - lastTime) / 1000);
+        lastTime = now;
+        let steps = 0;
+        while (accumulator >= 1 / 60 && steps < 4) { stepSimulation(1 / 60); accumulator -= 1 / 60; steps++; }
+        renderFrame(simTime);
+      }
+
+      async function init() {
+        buildTweaksBody();
+        rebuildGrid(true);
+        respawnAll();
+        refreshDbStats();
+        try { await document.fonts.load('600 16px "Geist Mono"'); await document.fonts.ready; } catch {}
+        canvasFontFamily = getComputedStyle(canvas).fontFamily || '"Geist Mono", ui-monospace, Menlo, monospace';
+        moveThumb(radioBtns[0]);
+        if (reducedMotion) renderFrame(0);
+        else requestAnimationFrame(loop);
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
